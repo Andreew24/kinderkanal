@@ -98,8 +98,12 @@ def spracherkennung():
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "faster-whisper"], check=True)
         import faster_whisper
     modell = faster_whisper.WhisperModel("small", compute_type="int8")
+    import numpy
     def hoeren(datei):
-        teile, _ = modell.transcribe(datei, language="de", word_timestamps=True,
+        # Ton selbst mit ffmpeg einlesen: faster-whisper vertraegt sich nicht mit neuem PyAV
+        roh = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", datei,
+                                       "-f", "f32le", "-ac", "1", "-ar", "16000", "-"])
+        teile, _ = modell.transcribe(numpy.frombuffer(roh, numpy.float32), language="de", word_timestamps=True,
                                      condition_on_previous_text=False)
         return [w for t in teile for w in t.words]
     return hoeren
