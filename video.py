@@ -62,7 +62,7 @@ def bilder(szene, farbe, i):
 
 async def sprechen(text, ziel):
     import edge_tts
-    await edge_tts.Communicate(text, "de-DE-KatjaNeural", rate="-10%").save(ziel)
+    await edge_tts.Communicate(text, "de-DE-SeraphinaMultilingualNeural").save(ziel)
 
 def ffmpeg(*a):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *a], check=True)
