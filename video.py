@@ -1,4 +1,4 @@
-import base64, datetime, json, os, re, subprocess, sys, time, urllib.request
+import base64, datetime, difflib, json, os, re, subprocess, sys, time, urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 THEMEN = ["Tiere", "Weltraum", "Wie funktioniert das?", "Zahlen und Zählen",
@@ -72,7 +72,7 @@ def bilder(szene, farbe, i):
     kreis.save(f"em{i}.png")
 
 def sprechen(saetze):
-    """Ein einziger Aufruf (Gratis-Limit), danach an den laengsten Pausen in Saetze teilen."""
+    """Ein einziger Aufruf (Gratis-Limit), danach per Spracherkennung in Saetze teilen."""
     text = " <long pause> ".join(saetze)
     stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern etwas erzählt. "
             "Lebendige Betonung, ruhiges Tempo, nach jedem Satz eine deutliche Pause.")
@@ -86,18 +86,53 @@ def sprechen(saetze):
     daten = [c["data"] for st in a["steps"] if st.get("type") == "model_output"
              for c in st["content"] if c.get("type") == "audio"][-1]
     open("alles.wav", "wb").write(base64.b64decode(daten))
-    log = subprocess.run(["ffmpeg", "-i", "alles.wav", "-af", "silencedetect=noise=-38dB:d=0.3", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
-    von = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", log)]
-    bis = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)]
+    schneiden(saetze)
+
+def norm(t):
+    return "".join(z for z in t.lower() if z.isalnum())
+
+def spracherkennung():
+    try:
+        import faster_whisper
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "faster-whisper"], check=True)
+        import faster_whisper
+    modell = faster_whisper.WhisperModel("small", compute_type="int8")
+    def hoeren(datei):
+        teile, _ = modell.transcribe(datei, language="de", word_timestamps=True,
+                                     condition_on_previous_text=False)
+        return [w for t in teile for w in t.words]
+    return hoeren
+
+def zeiten(saetze, woerter):
+    """Ordnet die gehoerten Woerter den Saetzen zu: (Beginn, Ende) je Satz."""
+    soll = "".join(norm(x) for x in saetze)
+    satz_von = [i for i, x in enumerate(saetze) for _ in norm(x)]
+    ist = "".join(norm(w.word) for w in woerter)
+    wort_von = [w for w in woerter for _ in norm(w.word)]
+    gefunden = [[] for _ in saetze]
+    for a, b, n in difflib.SequenceMatcher(None, soll, ist, autojunk=False).get_matching_blocks():
+        if n >= 3:
+            for k in range(n):
+                gefunden[satz_von[a + k]].append(wort_von[b + k])
+    assert all(gefunden), "Nicht jeder Satz wurde in der Aufnahme gefunden"
+    return [(min(w.start for w in g), max(w.end for w in g)) for g in gefunden]
+
+def schneiden(saetze):
+    hoeren = spracherkennung()
+    z = zeiten(saetze, hoeren("alles.wav"))
     ende = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                                           "-of", "csv=p=0", "alles.wav"]))
-    pausen = [(x, y) for x, y in zip(von, bis) if x > 0.3 and y < ende - 0.3]
-    assert len(pausen) >= len(saetze) - 1, "Pausen in der Sprachaufnahme nicht gefunden"
-    pausen = sorted(sorted(pausen, key=lambda p: p[0] - p[1])[:len(saetze) - 1])
-    grenzen = [0] + [(x + y) / 2 for x, y in pausen] + [ende]
-    for i in range(len(saetze)):
+    grenzen = [0] + [(z[i][1] + z[i + 1][0]) / 2 for i in range(len(z) - 1)] + [ende]
+    assert all(x < y for x, y in zip(grenzen, grenzen[1:])), "Saetze ueberschneiden sich"
+    fehler = 0
+    for i, satz in enumerate(saetze):
         ffmpeg("-i", "alles.wav", "-ss", f"{grenzen[i]:.3f}", "-to", f"{grenzen[i + 1]:.3f}", f"ton{i}.wav")
+        gehoert = "".join(w.word for w in hoeren(f"ton{i}.wav")).strip()
+        treffer = difflib.SequenceMatcher(None, norm(satz), norm(gehoert), autojunk=False).ratio()
+        print(f"PRUEFUNG {i + 1}: {treffer:.0%} | Bild: {satz} | Ton: {gehoert}", flush=True)
+        fehler += treffer < 0.75
+    assert not fehler, f"{fehler} Szenen passen nicht zum Ton"
 
 def ffmpeg(*a):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *a], check=True)
