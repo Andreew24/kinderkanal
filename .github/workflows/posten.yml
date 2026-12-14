@@ -9,6 +9,11 @@ on:
     - cron: "0 16 * * *"
       timezone: "Europe/Berlin"
   workflow_dispatch:
+    inputs:
+      lauf:
+        description: "Optional: Nummer eines Testlaufs, dessen freigegebenes Video gepostet werden soll"
+        type: string
+        default: ""
 permissions:
   contents: write
   actions: read
@@ -23,17 +28,48 @@ jobs:
         name: Freigegebenes Video der letzten 24 Stunden suchen
         env:
           GH_TOKEN: ${{ github.token }}
+          LAUF: ${{ inputs.lauf }}
         run: |
+          if [ -n "$LAUF" ]; then
+            [[ "$LAUF" =~ ^[0-9]+$ ]] || { echo "::error::Lauf muss eine Nummer sein."; exit 1; }
+            # Von Hand: das zuletzt geprüfte Video dieses Testlaufs (posten.py postet es nur, wenn es freigegeben ist)
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/$LAUF/artifacts?per_page=100" --jq '[.artifacts[].name | select(startswith("befund-")) | ltrimstr("befund-") | tonumber] | max // empty')
+            if [ -z "$n" ]; then echo "::error::Lauf $LAUF hat kein Prüfergebnis."; exit 1; fi
+            if grep -qx "lauf-$LAUF" gepostet.txt 2>/dev/null; then echo "::notice::Dieser Lauf wurde schon gepostet."; exit 0; fi
+            echo "id=lauf-$LAUF" >> "$GITHUB_OUTPUT"; echo "lauf=$LAUF" >> "$GITHUB_OUTPUT"; echo "runde=$n" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           a=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=zum-posten&per_page=1" --jq '.artifacts[0] | select(. != null and .expired == false)')
           if [ -z "$a" ]; then echo "::notice::Heute gibt es kein freigegebenes Video."; exit 0; fi
           id=$(jq -r .id <<<"$a"); lauf=$(jq -r .workflow_run.id <<<"$a"); zeit=$(jq -r .created_at <<<"$a")
           if [ $(( $(date +%s) - $(date -d "$zeit" +%s) )) -gt 86400 ]; then echo "::notice::Kein neues freigegebenes Video (letztes von $zeit)."; exit 0; fi
           if grep -qx "$id" gepostet.txt 2>/dev/null; then echo "::notice::Dieses Video wurde schon gepostet."; exit 0; fi
           echo "id=$id" >> "$GITHUB_OUTPUT"; echo "lauf=$lauf" >> "$GITHUB_OUTPUT"
-      - if: steps.suche.outputs.id
+      - if: steps.suche.outputs.id && !steps.suche.outputs.runde
         uses: actions/download-artifact@v4
         with:
           name: zum-posten
+          path: posten
+          run-id: ${{ steps.suche.outputs.lauf }}
+          github-token: ${{ github.token }}
+      - if: steps.suche.outputs.runde
+        uses: actions/download-artifact@v4
+        with:
+          name: fertig-${{ steps.suche.outputs.runde }}
+          path: posten
+          run-id: ${{ steps.suche.outputs.lauf }}
+          github-token: ${{ github.token }}
+      - if: steps.suche.outputs.runde
+        uses: actions/download-artifact@v4
+        with:
+          name: befund-${{ steps.suche.outputs.runde }}
+          path: posten
+          run-id: ${{ steps.suche.outputs.lauf }}
+          github-token: ${{ github.token }}
+      - if: steps.suche.outputs.runde
+        uses: actions/download-artifact@v4
+        with:
+          name: geschichte
           path: posten
           run-id: ${{ steps.suche.outputs.lauf }}
           github-token: ${{ github.token }}
