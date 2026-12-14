@@ -30,7 +30,7 @@ Die Dateien:
 
 ## Wann es läuft
 
-- **Automatisch:** Jeden Tag um 09:37 Uhr (Berliner Zeit) entsteht das Video und wird geprüft. Um 16:00 Uhr postet der Poster es, aber nur, wenn der Prüfer es freigegeben hat. Die Uhrzeit zum Posten steht in `.github/workflows/posten.yml`.
+- **Automatisch:** Jeden Tag um 09:37 Uhr (Berliner Zeit) entsteht das Video und wird geprüft. Um 16:00 Uhr (sonst zur nächsten vollen Stunde bis 21:00 Uhr) postet der Poster es, aber nur, wenn der Prüfer es freigegeben hat. Langes Video und Short gehen auf YouTube und TikTok. Die Uhrzeit zum Posten steht in `.github/workflows/posten.yml`.
   - Warum 09:37 Uhr: Die Gratis-Grenzen von Gemini werden jeden Tag um 09:00 Uhr deutscher Zeit zurückgesetzt.
 - **Von Hand:** im GitHub-Projekt unter *Actions > Tägliches Lernvideo > Run workflow*.
   - Haken **nur_test** gesetzt (Standard): Das Video wird nur erstellt und geprüft, nicht gepostet.
@@ -91,7 +91,8 @@ Der Ablauf hilft sich weitgehend selbst:
 
 - **Gemini überlastet oder Minutenlimit:** Er wartet so lange, wie Gemini es verlangt, und versucht es erneut.
 - **Tageskontingent leer oder Gemini hakt dreimal:** Er weicht auf `gemini-flash-lite-latest` aus (größeres Gratis-Kontingent).
+- **Prüfer lehnt ab:** Der Ersteller bessert zweimal nach. Danach startet nach 20 Minuten ein neuer Versuch mit neuer Geschichte, höchstens 3 am Tag.
 - **Morgens kein Video fertig:** Der Aufpasser (`.github/workflows/aufpasser.yml`) startet um 12:00 Uhr einmal einen Nachholversuch. Gepostet wird trotzdem um 16:00 Uhr.
-- **Heute nichts gepostet:** Um 17:15 Uhr öffnet der Aufpasser ein GitHub-Issue „Aufpasser: Heute wurde nichts gepostet“. Das kommt als Mail und in der GitHub-App. Sobald wieder gepostet wurde, schließt er es von selbst.
+- **Heute nichts gepostet:** Um 21:30 Uhr öffnet der Aufpasser ein GitHub-Issue „Aufpasser: Heute wurde nichts gepostet“. Das kommt als Mail und in der GitHub-App. Sobald wieder gepostet wurde, schließt er es von selbst.
 
 Was er nicht allein lösen kann: ein ungültiger Schlüssel, ein getrennter YouTube- oder TikTok-Kanal in Buffer und Fehler im Programm selbst. Dafür ist das Issue da.
