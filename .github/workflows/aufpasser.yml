@@ -1,0 +1,33 @@
+name: Aufpasser
+# Schaut jeden Tag nach, ob alles geklappt hat. Kostenlos, ruft Gemini nie selbst auf.
+#   12:00 Uhr  Nachholen: Ist am Morgen kein Video fertig geworden, startet er den täglichen Ablauf einmal neu.
+#   17:15 Uhr  Bericht:   Wurde heute nicht gepostet, öffnet er ein GitHub-Issue (kommt als Mail und in der GitHub-App).
+#              Läuft es wieder, schließt er das Issue von selbst.
+on:
+  schedule:
+    - cron: "0 12 * * *"
+      timezone: "Europe/Berlin"
+    - cron: "15 17 * * *"
+      timezone: "Europe/Berlin"
+  workflow_dispatch:
+    inputs:
+      aufgabe:
+        description: "Was soll der Aufpasser tun?"
+        type: choice
+        options: [bericht, nachholen]
+        default: bericht
+permissions:
+  actions: write
+  contents: read
+  issues: write
+concurrency: aufpasser
+jobs:
+  aufpassen:
+    name: Aufpasser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python aufpasser.py "$AUFGABE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUFGABE: ${{ inputs.aufgabe || (github.event.schedule == '0 12 * * *' && 'nachholen' || 'bericht') }}

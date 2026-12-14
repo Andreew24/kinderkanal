@@ -11,9 +11,26 @@ def post(url, daten, kopf):
     with urllib.request.urlopen(r, timeout=600) as a:
         return json.load(a)
 
+ERSATZMODELL = os.environ.get("GEMINI_ERSATZMODELL") or "gemini-flash-lite-latest"
+
+def gemini_fehler(e):
+    """(HTTP-Code, Tageskontingent leer?, empfohlene Wartezeit in s) aus einem Fehler von Gemini."""
+    if not isinstance(e, urllib.error.HTTPError):
+        return None, False, None
+    try:
+        details = json.loads(e.read().decode("utf-8", "replace"))["error"].get("details") or []
+        tag = any("PerDay" in str(v.get("quotaId", "")) for d in details for v in d.get("violations") or [])
+        warten = next((float(str(d["retryDelay"]).rstrip("s")) for d in details if d.get("retryDelay")), None)
+        return e.code, tag, warten
+    except Exception:
+        return e.code, False, None
+
 def gemini(auftrag, bilder=()):
+    """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten, bei leerem Tageskontingent,
+    unbekanntem Modell oder wiederholten Fehlern auf das kleinere Modell mit dem groesseren Gratis-Kontingent ausweichen."""
     modell = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-    for versuch in range(5):
+    pause = 20
+    for versuch in range(6):
         try:
             a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
                      {"contents": [{"parts": [{"text": auftrag}] + [
@@ -23,7 +40,19 @@ def gemini(auftrag, bilder=()):
                      {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             return json.loads(a["candidates"][0]["content"]["parts"][0]["text"])
         except Exception as e:
-            print("Gemini:", e); time.sleep(30)
+            code, tageslimit, warten = gemini_fehler(e)
+            print(f"Gemini ({modell}, Versuch {versuch + 1}):", e, flush=True)
+            if code in (401, 403):
+                sys.exit("Gemini: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
+            if (tageslimit or code == 404 or versuch >= 2) and modell != ERSATZMODELL:
+                print(f"::warning::Gemini: weiche auf {ERSATZMODELL} aus", flush=True)
+                modell = ERSATZMODELL
+                time.sleep(5)
+                continue
+            if tageslimit:
+                sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
+            time.sleep(min(max(warten or 0, pause), 300))
+            pause *= 2
     sys.exit("Gemini nicht erreichbar")
 
 def formvorgabe():
@@ -123,8 +152,9 @@ def sprechen(saetze, start):
     text = " <long pause> ".join(saetze)
     stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern eine Geschichte vorliest. "
             "Lebendige Betonung, ruhiges Tempo, nach jedem Absatz eine deutliche Pause.")
-    for versuch in range(3):
-        time.sleep(25)  # Gratis-Stufe: hoechstens 3 Aufrufe pro Minute
+    pause = 25  # Gratis-Stufe: hoechstens 3 Aufrufe pro Minute
+    for versuch in range(4):
+        time.sleep(pause)
         try:
             a = post("https://generativelanguage.googleapis.com/v1beta/interactions",
                      {"model": "gemini-3.8-flash-tts",
@@ -138,7 +168,13 @@ def sprechen(saetze, start):
             open("alles.wav", "wb").write(base64.b64decode(daten))
             return schneiden(saetze, start)
         except Exception as e:
-            print("Sprache:", e, flush=True)
+            code, tageslimit, warten = gemini_fehler(e)
+            print(f"Sprache (Versuch {versuch + 1}):", e, flush=True)
+            if code in (401, 403):
+                sys.exit("Sprachausgabe: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
+            if tageslimit:  # Warten hilft heute nicht mehr
+                sys.exit("Sprachausgabe: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
+            pause = min(max(warten or 0, pause * 2), 300)
     sys.exit("Sprachausgabe fehlgeschlagen")
 
 def norm(t):

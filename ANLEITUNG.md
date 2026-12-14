@@ -83,3 +83,14 @@ Was beim Upload passiert:
 
 - Das GitHub-Projekt muss **öffentlich** sein, damit Buffer die Videos abholen kann. Damit sind auch die Videos im Projekt für jeden sichtbar.
 - Der Upload über Buffer wurde noch nie mit einem echten Konto getestet. Den ersten echten Lauf also gut beobachten.
+
+## Wenn etwas schiefgeht (der Aufpasser)
+
+Der Ablauf hilft sich weitgehend selbst:
+
+- **Gemini überlastet oder Minutenlimit:** Er wartet so lange, wie Gemini es verlangt, und versucht es erneut.
+- **Tageskontingent leer oder Gemini hakt dreimal:** Er weicht auf `gemini-flash-lite-latest` aus (größeres Gratis-Kontingent).
+- **Morgens kein Video fertig:** Der Aufpasser (`.github/workflows/aufpasser.yml`) startet um 12:00 Uhr einmal einen Nachholversuch. Gepostet wird trotzdem um 16:00 Uhr.
+- **Heute nichts gepostet:** Um 17:15 Uhr öffnet der Aufpasser ein GitHub-Issue „Aufpasser: Heute wurde nichts gepostet“. Das kommt als Mail und in der GitHub-App. Sobald wieder gepostet wurde, schließt er es von selbst.
+
+Was er nicht allein lösen kann: ein ungültiger Schlüssel, ein getrennter YouTube- oder TikTok-Kanal in Buffer und Fehler im Programm selbst. Dafür ist das Issue da.
