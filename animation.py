@@ -545,7 +545,7 @@ def vorbereiten(szene):
                 aktion = "huepfen"
             if f.get("auf") in SITZE and (z == BENNI or z in TIERE):
                 sitz[z] = f["auf"]
-            if ort == "fluss" and z in TIERE.keys() | {BENNI} and aktion != "tauchen":
+            if ort == "fluss" and z in TIERE.keys() | {BENNI} and aktion != "tauchen" and (z, aktion) != ("🦆", "fliegen"):
                 aktion = "schwimmen"
             elif ort not in ("fluss", "unterwasser") and aktion in ("schwimmen", "tauchen"):
                 aktion = "stehen"
@@ -561,6 +561,54 @@ def vorbereiten(szene):
         figuren = [(z, "stehen" if z in sitz and a in ("schwimmen", "laufen", "tauchen") else a, n)
                    for z, a, n in figuren]
     return ort, figuren, effekt, denk if denk in DINGE or denk in TIERE else "", sitz
+
+
+AM_HIMMEL_SCHON = {("🌙", "nacht")} | {("☀️", o) for o in ("wiese", "wald", "ufer", "fluss", "morgen", "strand", "schnee", "stadt")}
+HIMMELSDINGE = {"🌙", "☀️", "⭐", "☁️"}
+
+
+def zaehlbild(bild, figuren, ort, t, zeit, dauer, mund):
+    """Zum Mitzaehlen erscheinen die Dinge nacheinander: im Wasser, am Boden oder am Himmel, nie in der Luft."""
+    b, h = bild.size
+    quer = b > h
+    alle = [(z, a) for z, a, n in figuren if n > 1 for _ in range(n)][:10]
+    dabei = [(z, a) for z, a, n in figuren if n == 1][:2]
+    schwebt = ort in ("unterwasser", "weltraum") or all(z in HIMMELSDINGE for z, _ in alle)
+    spalten = min(len(alle), 5 if quer else 3)
+    reihen = math.ceil(len(alle) / spalten)
+    breite = b * (0.52 if quer and dabei else 0.9)
+    g = int(min(breite / spalten, h * (0.36 if quer else 0.22) / reihen, 330))
+    linie = wasserlinie(0, b, h) if quer else h * 0.66
+    # Wer nicht mitgezaehlt wird, steht oder schwimmt am Rand
+    for k, (z, a) in enumerate(dabei):
+        x, gg = b * ((0.13, 0.87)[k] if quer else (0.3, 0.72)[k]), 330 if quer else 420
+        y = linie if quer else h * 0.62
+        if ort == "fluss":
+            stelle = wasserplaetze([(z, a, 1)], [(x, y, gg)], b, h)[0]
+            if not quer:
+                stelle = (x, stelle[1] - linie + h * 0.66, gg)
+            figur(bild, z, "schwimmen", *stelle, t, zeit, dauer, k, mund)
+        else:
+            figur(bild, z, a if schwebt else "stehen", x, h * 0.69, gg, t, zeit, dauer, k, mund)
+    if ort == "fluss":
+        wellen(bild, zeit, int(linie), (34, 112, 184), 10, 0)
+    for k, (z, _) in enumerate(alle):
+        q = (t - 0.3 - k * min(0.45, dauer * 0.6 / len(alle))) / 0.3
+        if q <= 0:
+            continue
+        reihe = k // spalten
+        in_reihe = spalten if reihe < reihen - 1 else len(alle) - spalten * (reihen - 1)
+        x = b / 2 + (k % spalten - (in_reihe - 1) / 2) * g * 1.08
+        gg = g * (0.4 + 0.6 * sanft(q))
+        wippen = math.sin(t * 2.2 + k)
+        if ort == "fluss":
+            unter = z == "🐟"
+            y = (linie if quer else h * 0.74) + (g * 0.32 if unter else -g * 0.22) + reihe * g * 0.95 + 8 * wippen
+        elif schwebt:
+            y = h * (0.62 if ort == "unterwasser" else 0.34) + (reihe - (reihen - 1) / 2) * g * 1.05 + 14 * wippen
+        else:
+            y = h * (0.8 if quer else 0.9) - g * 0.5 - (reihen - 1 - reihe) * g * 0.85 - abs(wippen) * 6
+        setze(bild, z, x, y, gg, 3 * wippen)
 
 
 def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
@@ -583,25 +631,16 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
             beginn = zahl[k] - 0.5 if k < len(zahl) else 0.4 + k * abstand
             durchflitzen(bild, z, t, beginn, h * (0.55 + 0.12 * (k % 3)), 260, zeit, k)
     elif zaehlen:
-        # Zum Mitzaehlen erscheinen die Dinge nacheinander
-        alle = [(z, a) for z, a, n in figuren for _ in range(n)][:12]
-        spalten = min(len(alle), 5 if b > h else 3)
-        reihen = math.ceil(len(alle) / spalten)
-        g = int(min(b * 0.85 / spalten, h * 0.5 / reihen, 380))
-        for k, (z, a) in enumerate(alle):
-            q = (t - 0.3 - k * min(0.45, dauer * 0.6 / len(alle))) / 0.3
-            if q > 0:
-                voll = k // spalten < reihen - 1
-                in_reihe = spalten if voll else len(alle) - spalten * (reihen - 1)
-                x = b / 2 + (k % spalten - (in_reihe - 1) / 2) * g * 1.08
-                y = h * 0.62 + (k // spalten - (reihen - 1) / 2) * g * 1.05
-                setze(bild, z, x, y - abs(math.sin(t * 3 + k)) * 18, g * (0.4 + 0.6 * sanft(q)),
-                      4 * math.sin(t * 3 + k))
+        zaehlbild(bild, figuren, ort, t, zeit, dauer, mund)
     else:
         benni = figuren[0][0] == BENNI
         stellen = plaetze(len(figuren), b, h, benni)
         if ort == "fluss":
             stellen = wasserplaetze(figuren, stellen, b, h)
+        quer = b > h
+        erste = [(m.start(), z) for z, _, _ in figuren if z in NAMEN
+                 for m in [re.search(NAMEN[z], szene.get("text", "").lower())] if m]
+        ziel = min(erste)[1] if erste and effekt in ("tropfen", "platsch") else figuren[0][0]
         flitzer = genannt(flitzt.string[:flitzt.end()], figuren) if flitzt else None
         for k, ((z, a, _), (x, y, g)) in enumerate(zip(figuren, stellen)):
             if z == flitzer and ort not in ("fluss",):
@@ -611,6 +650,12 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
                 a = "schwimmen"
             if z in bekannt and a in ("laufen", "fallen"):
                 a = "stehen"  # war schon da, kommt nicht noch einmal herein
+            if (z, ort) in AM_HIMMEL_SCHON:
+                continue  # Sonne oder Mond sind im Hintergrund schon zu sehen, nicht doppelt
+            if ort == "fluss" and a == "fliegen":  # deutlich ueber das Wasser
+                y -= 60 if quer else h * 0.34
+            if z in HIMMELSDINGE:
+                x, y, g = x, h * (0.3 if quer else 0.36), g * 0.7
             if z in sitze:
                 ding_, zustand = sitze[z]
                 boden = wasserlinie(k, b, h) + 30 if ort == "fluss" else y + g * 0.48 + 8
@@ -632,7 +677,7 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
                                    wasserlinie(k, b, h))
             else:
                 pos = figur(bild, z, a, x, y, g, t, zeit, dauer, k, mund, bool(bekannt) and z not in bekannt)
-            if k == 0:
+            if z == ziel:
                 haupt = (*pos, g)
             # Wasser vor die Figuren, sobald alle einer Reihe gezeichnet sind
             if ort == "fluss" and (k == len(figuren) - 1 or wasserlinie(k + 1, b, h) != wasserlinie(k, b, h)):

@@ -130,6 +130,9 @@ def film_pruefen(film, liste):
             "(wörtliche Rede von Benni). Erzählt die Erzählerin, spricht ein anderes Tier oder ist Stille, muss Bennis "
             "Mund geschlossen sein. Spricht Benni selbst und sein Mund ist in allen Bildern dieser Worte zu, ist das "
             "auch ein Fehler.\n"
+            "4. Nichts schwebt: Jedes Tier und Ding steht am Boden, sitzt auf etwas oder ist im Wasser. In der Luft darf nur "
+            "sein, was fliegen kann und laut Satz fliegt, oder was gerade springt oder fällt. Ein Biber oder Fisch in der "
+            "Luft ist immer ein Fehler.\n"
             "Melde nur echte, deutlich sichtbare Fehler. Beschreibe jedes Problem kurz und so, dass ein Zeichner "
             'weiß, was er ändern muss. Antworte als JSON: {"fehler": [{"szene": int, "problem": str}]}, '
             'ohne Fehler: {"fehler": []}.', bilder)
