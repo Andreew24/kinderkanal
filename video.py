@@ -1,4 +1,4 @@
-import base64, datetime, difflib, functools, io, json, os, re, subprocess, sys, time, urllib.request
+import base64, datetime, difflib, functools, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from multiprocessing import Pool
 from PIL import Image, ImageDraw
 import animation
@@ -254,54 +254,89 @@ def video(s):
     kurz = rendern(szenen, wahl, False, "kurz")
     print(f"Lang: {lang:.0f} s, Short: {kurz:.0f} s")
 
+BUFFER_URL = "https://api.buffer.com"
+
 def buffer(frage, variablen=None):
-    a = post("https://api.buffer.com", {"query": frage, "variables": variablen or {}},
-             {"Authorization": "Bearer " + os.environ["BUFFER_API_KEY"]})
+    """Eine GraphQL-Anfrage an Buffer (https://developers.buffer.com)."""
+    try:
+        a = post(BUFFER_URL, {"query": frage, "variables": variablen or {}},
+                 {"Authorization": "Bearer " + os.environ["BUFFER_API_KEY"]})
+    except urllib.error.HTTPError as e:
+        text = e.read().decode("utf-8", "replace")[:500]
+        if e.code in (401, 403):
+            sys.exit(f"Buffer: Schlüssel ungültig oder ohne Rechte (HTTP {e.code})")
+        sys.exit(f"Buffer: HTTP {e.code} {text}")
     if a.get("errors"):
-        sys.exit(f"Buffer: {a['errors']}")
+        sys.exit(f"Buffer: {[f.get('message', f) for f in a['errors']]}")
     return a["data"]
 
+def kanaele_suchen():
+    """Erster nutzbarer YouTube- und TikTok-Kanal (nicht getrennt, nicht gesperrt)."""
+    kanaele = {}
+    for o in buffer("query { account { organizations { id } } }")["account"]["organizations"]:
+        for k in buffer("query($o: OrganizationId!) { channels(input: {organizationId: $o}) "
+                        "{ id service isDisconnected isLocked } }", {"o": o["id"]})["channels"]:
+            if k["service"] not in ("youtube", "tiktok") or k["service"] in kanaele:
+                continue
+            if k.get("isDisconnected") or k.get("isLocked"):
+                print(f"::warning::Buffer: {k['service']}-Kanal ist getrennt oder gesperrt", flush=True)
+                continue
+            kanaele[k["service"]] = k["id"]
+    return kanaele
+
+def yt_titel(t, max_len=100):
+    # YouTube erlaubt hoechstens 100 Zeichen und keine spitzen Klammern
+    return re.sub(r"\s+", " ", t.replace("<", "").replace(">", "")).strip()[:max_len].strip()
+
+def beitraege(s, kanaele, basis):
+    """Die Buffer-Posts: langes Video quer + Short hochkant, als Kinderinhalt gekennzeichnet."""
+    youtube = {"categoryId": "27", "madeForKids": True, "isAiGenerated": True, "privacy": "public"}
+    text = s["titel"] + " #Lernen #Kinder"
+    posts = []
+    if "youtube" in kanaele:
+        posts.append(("youtube", "video.mp4", {**youtube, "title": yt_titel(s["titel"]), "type": "regularVideo"}))
+        posts.append(("youtube", "short.mp4", {**youtube, "title": yt_titel(s["titel"], 90) + " #Shorts",
+                                               "type": "short"}))
+    if "tiktok" in kanaele:
+        posts.append(("tiktok", "short.mp4", {"isAiGenerated": True, "isBrandedContent": False,
+                                              "isBrandOrganic": False}))
+    return [{"channelId": kanaele[dienst], "text": text, "schedulingType": "automatic", "mode": "shareNow",
+             "aiAssisted": True, "assets": [{"video": {"url": basis + datei}}], "metadata": {dienst: meta}}
+            for dienst, datei, meta in posts]
+
 def hochladen(s):
+    if not os.environ.get("BUFFER_API_KEY"):
+        print("::notice::BUFFER_API_KEY fehlt, Upload übersprungen", flush=True)
+        return False
+    # Erst Buffer pruefen, damit bei Fehlern kein verwaister Release entsteht
+    kanaele = kanaele_suchen()
+    if not kanaele:
+        sys.exit("Weder YouTube noch TikTok in Buffer nutzbar verbunden")
     name = "video-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     subprocess.run(["gh", "release", "create", name, "video.mp4", "short.mp4", "--title", name,
                     "--notes", s["thema"]], check=True)
     basis = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{name}/"
-    kanaele = {}
-    for o in buffer("query { account { organizations { id } } }")["account"]["organizations"]:
-        for k in buffer("query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service } }",
-                        {"o": o["id"]})["channels"]:
-            if k["service"] in ("youtube", "tiktok"):
-                kanaele[k["service"]] = k["id"]
-    if not kanaele:
-        sys.exit("Weder YouTube noch TikTok in Buffer verbunden")
-    youtube = {"categoryId": "27", "madeForKids": True, "isAiGenerated": True, "privacy": "public"}
-    posts = []
-    if "youtube" in kanaele:
-        posts.append(("youtube", "video.mp4", {**youtube, "title": s["titel"][:100], "type": "regularVideo"}))
-        posts.append(("youtube", "short.mp4", {**youtube, "title": s["titel"][:90] + " #Shorts", "type": "short"}))
-    if "tiktok" in kanaele:
-        posts.append(("tiktok", "short.mp4", {"isAiGenerated": True}))
-    fehler = []
-    for dienst, datei, meta in posts:
+    fehler, posts = [], beitraege(s, kanaele, basis)
+    for eingabe in posts:
+        dienst = next(iter(eingabe["metadata"]))
         r = buffer("""mutation($i: CreatePostInput!) { createPost(input: $i) {
-                      __typename ... on MutationError { message } } }""",
-                   {"i": {"channelId": kanaele[dienst], "text": s["titel"] + " #Lernen #Kinder",
-                          "schedulingType": "automatic", "mode": "shareNow",
-                          "assets": [{"video": {"url": basis + datei}}],
-                          "metadata": {dienst: meta}}})["createPost"]
+                      __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }""",
+                   {"i": eingabe})["createPost"]
         print(dienst, r, flush=True)
         if r["__typename"] != "PostActionSuccess":
-            fehler.append(f"{dienst}: {r}")
+            fehler.append(f"{dienst}: {r.get('message', r['__typename'])}")
     if len(fehler) == len(posts):
         sys.exit(f"Upload fehlgeschlagen: {fehler}")
     if fehler:
-        print("::warning::Nur teilweise hochgeladen:", fehler)
+        print("::warning::Nur teilweise hochgeladen:", fehler, flush=True)
+    return True
 
 if __name__ == "__main__":
     tag = datetime.date.today().weekday()
     s = skript(tag)
     print(json.dumps(s, ensure_ascii=False, indent=1))
     video(s)
-    if os.environ.get("NUR_TEST") != "true" and os.environ.get("BUFFER_API_KEY"):
-        hochladen(s)
+    if os.environ.get("NUR_TEST") == "true":
+        print("Nur Test: kein Upload")
+    elif hochladen(s):
         open("verlauf.txt", "a", encoding="utf-8").write(s["thema"] + "\n")
