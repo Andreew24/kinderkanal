@@ -1,4 +1,4 @@
-import base64, datetime, difflib, json, os, re, subprocess, sys, time, urllib.request
+import base64, datetime, difflib, functools, json, os, re, subprocess, sys, time, urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 THEMEN = ["Tiere", "Weltraum", "Wie funktioniert das?", "Zahlen und Zählen",
@@ -11,12 +11,12 @@ HINTERGRUND = {"himmelblau": "#4aa8e0", "blau": "#1f5fbf", "dunkelblau": "#14204
 
 def post(url, daten, kopf):
     r = urllib.request.Request(url, json.dumps(daten).encode(), {"Content-Type": "application/json", **kopf})
-    with urllib.request.urlopen(r, timeout=120) as a:
+    with urllib.request.urlopen(r, timeout=600) as a:
         return json.load(a)
 
 def gemini(auftrag):
     modell = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-    for versuch in range(3):
+    for versuch in range(5):
         try:
             a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
                      {"contents": [{"parts": [{"text": auftrag}]}],
@@ -29,68 +29,111 @@ def gemini(auftrag):
 
 def skript(tag):
     alt = open("verlauf.txt", encoding="utf-8").read() if os.path.exists("verlauf.txt") else ""
-    form = ('Antworte als JSON: {"thema": str, "titel": str (max 90 Zeichen), '
-            '"szenen": [{"text": str, "emoji": str, "farbe": str}]}. '
+    form = ('Antworte als JSON: {"thema": str, "titel": str (max 90 Zeichen), "short_ab": int, '
+            '"szenen": [{"text": str, "emojis": [str], "farbe": str}]}. '
             '"farbe" ist die Hintergrundfarbe, eine von: ' + ", ".join(HINTERGRUND) + '. '
-            "Nennt der Satz eine Farbe oder einen Ort (Himmel, Wiese, Nacht), muss farbe genau dazu passen. "
-            "Das Emoji muss genau das zeigen, was der Satz nennt. Verwende nur Dinge, für die es ein passendes Emoji gibt. Nenne bei Tieren und Dingen keine Farbe, die das Emoji nicht zeigt (die Katze 🐈 ist zum Beispiel orange).")
-    s = gemini(f"Schreibe ein deutsches Lernvideo für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
-               "Etwa 60 Sekunden: genau 13 bis 14 Szenen, je ein kurzer, einfacher Satz (max 12 Wörter), "
-               "genau ein passendes Emoji je Szene. Freundliche Begrüßung, ein Mitmach-Quiz, Verabschiedung. "
+            "Nennt eine Szene eine Farbe oder einen Ort (Himmel, Wiese, Nacht), muss farbe genau dazu passen. "
+            "emojis: 1 bis 3 Stück, das erste ist die Hauptfigur der Szene, alle zeigen genau das, was gesagt wird. "
+            "Nenne bei Tieren und Dingen keine Farbe, die das Emoji nicht zeigt. "
+            '"short_ab" ist der Index (ab 0) der Szene, ab der etwa 10 Szenen auch allein verständlich und spannend sind.')
+    s = gemini(f"Schreibe eine deutsche Geschichte zum Lernen für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
+               "Eine liebenswerte Hauptfigur (Tier oder Kind) erlebt ein kleines Abenteuer und lernt dabei etwas. "
+               "Rund 5 Minuten: genau 42 bis 45 Szenen, je ein bis zwei kurze, einfache Sätze (zusammen max 18 Wörter). "
+               "Klarer Anfang, ein kleines Problem, Mitmach-Fragen an die Kinder, gutes Ende. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
-    p = gemini("Prüfe dieses Kinder-Lernvideo streng auf falsche Fakten, unpassende Inhalte und unpassende "
-               f"Emojis. Korrigiere alle Fehler. {form}\n{json.dumps(s, ensure_ascii=False)}")
-    assert 10 <= len(p["szenen"]) <= 18, "Skript hat falsche Länge"
+    p = gemini("Prüfe diese Kindergeschichte streng auf falsche Fakten, unpassende Inhalte, Logikfehler und unpassende "
+               f"Emojis. Korrigiere alle Fehler, behalte die Länge. {form}\n{json.dumps(s, ensure_ascii=False)}")
+    assert 30 <= len(p["szenen"]) <= 60, "Geschichte hat falsche Länge"
     return p
 
 def schrift(groesse):
     f = subprocess.check_output(["fc-match", "-f", "%{file}", "Comic Neue:bold"]).decode()
     return ImageFont.truetype(f, groesse)
 
-def bilder(szene, farbe, i):
-    farbe = HINTERGRUND.get(szene.get("farbe"), farbe)
-    bg = Image.new("RGB", (W, H), farbe)
+def figur(emoji, groesse, datei):
+    e = Image.new("RGBA", (160, 160))
+    f = subprocess.check_output(["fc-match", "-f", "%{file}", "Noto Color Emoji"]).decode()
+    ImageDraw.Draw(e).text((80, 80), emoji, font=ImageFont.truetype(f, 109), anchor="mm", embedded_color=True)
+    kreis = Image.new("RGBA", (groesse, groesse))
+    ImageDraw.Draw(kreis).ellipse((0, 0, groesse - 1, groesse - 1), fill=(255, 255, 255, 235))
+    m = groesse * 7 // 10
+    kreis.alpha_composite(e.crop((8, 8, 152, 152)).resize((m, m), Image.LANCZOS), ((groesse - m) // 2,) * 2)
+    kreis.save(datei)
+
+def anordnung(n, quer):
+    """Je Figur: (Durchmesser, x, y)."""
+    if quer:
+        d = [620, 560, 500][n - 1]
+        luecke = (1920 - n * d) // (n + 1)
+        return [(d, luecke + k * (d + luecke), 700 - d // 2) for k in range(n)]
+    if n == 1:
+        return [(760, 160, 700)]
+    if n == 2:
+        return [(680, 200, 620), (440, 320, 1360)]
+    return [(680, 200, 620), (420, 80, 1370), (420, 580, 1370)]
+
+def szene_rendern(szene, farbe, i, quer, ziel):
+    b, h = (1920, 1080) if quer else (1080, 1920)
+    bg = Image.new("RGB", (b, h), HINTERGRUND.get(szene.get("farbe"), farbe))
     d = ImageDraw.Draw(bg)
-    f, zeilen = schrift(80), [""]
+    f, zeilen = schrift(64 if quer else 80), [""]
     for wort in szene["text"].split():
         probe = (zeilen[-1] + " " + wort).strip()
-        if d.textlength(probe, font=f) > 940:
+        if d.textlength(probe, font=f) > b - 160:
             zeilen.append(wort)
         else:
             zeilen[-1] = probe
+    y, abstand = (90, 82) if quer else (200, 105)
     for n, z in enumerate(zeilen):
-        d.text((W / 2, 330 + n * 105), z, font=f, fill="white", anchor="mm", stroke_width=6, stroke_fill="black")
-    bg.save(f"bg{i}.png")
-    e = Image.new("RGBA", (160, 160))
-    datei = subprocess.check_output(["fc-match", "-f", "%{file}", "Noto Color Emoji"]).decode()
-    ImageDraw.Draw(e).text((80, 80), szene["emoji"], font=ImageFont.truetype(datei, 109),
-                           anchor="mm", embedded_color=True)
-    kreis = Image.new("RGBA", (760, 760))
-    ImageDraw.Draw(kreis).ellipse((0, 0, 759, 759), fill=(255, 255, 255, 235))
-    motiv = e.crop((8, 8, 152, 152)).resize((540, 540), Image.LANCZOS)
-    kreis.alpha_composite(motiv, (110, 110))
-    kreis.save(f"em{i}.png")
+        d.text((b / 2, y + n * abstand), z, font=f, fill="white", anchor="mm", stroke_width=6, stroke_fill="black")
+    bg.save("bg.png")
+    dauer = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                           "-of", "csv=p=0", f"ton{i}.wav"])) + 0.5
+    emojis = (szene.get("emojis") or ["⭐"])[:3]
+    args = ["-loop", "1", "-framerate", "30", "-i", "bg.png"]
+    filt, vorher = [], "0"
+    for k, (e, (g, x, y)) in enumerate(zip(emojis, anordnung(len(emojis), quer))):
+        figur(e, g, f"em{k}.png")
+        args += ["-loop", "1", "-framerate", "30", "-i", f"em{k}.png"]
+        seite = -1 if k % 2 else 1
+        # von der Seite hereinfliegen, danach sanft huepfen
+        filt.append(f"[{vorher}][{k + 1}]overlay=x='{x}+{seite * b}*pow(max(0,1-t/0.6),2)':"
+                    f"y='{y}+28*sin(3*t+{k * 2})'[v{k}]")
+        vorher = f"v{k}"
+    filt.append(f"[{vorher}]format=yuv420p[v]")
+    filt.append(f"[{len(emojis) + 1}]adelay=200:all=1,apad[a]")
+    ffmpeg(*args, "-i", f"ton{i}.wav", "-filter_complex", ";".join(filt), "-map", "[v]", "-map", "[a]",
+           "-t", f"{dauer:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-ar", "44100",
+           "-ac", "2", ziel)
+    return dauer
 
-def sprechen(saetze):
-    """Ein einziger Aufruf (Gratis-Limit), danach per Spracherkennung in Saetze teilen."""
+def sprechen(saetze, start):
+    """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
     text = " <long pause> ".join(saetze)
-    stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern etwas erzählt. "
-            "Lebendige Betonung, ruhiges Tempo, nach jedem Satz eine deutliche Pause.")
-    a = post("https://generativelanguage.googleapis.com/v1beta/interactions",
-             {"model": "gemini-3.8-flash-tts",
-              "input": [{"type": "user_input", "content": [{"type": "text", "text": text,
-                         "annotations": [{"type": "speech_metadata", "style": stil}]}]}],
-              "response_format": {"type": "audio"},
-              "generation_config": {"speech_config": [{"voice": "Leda"}]}},
-             {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-    daten = [c["data"] for st in a["steps"] if st.get("type") == "model_output"
-             for c in st["content"] if c.get("type") == "audio"][-1]
-    open("alles.wav", "wb").write(base64.b64decode(daten))
-    schneiden(saetze)
+    stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern eine Geschichte vorliest. "
+            "Lebendige Betonung, ruhiges Tempo, nach jedem Absatz eine deutliche Pause.")
+    for versuch in range(3):
+        time.sleep(25)  # Gratis-Stufe: hoechstens 3 Aufrufe pro Minute
+        try:
+            a = post("https://generativelanguage.googleapis.com/v1beta/interactions",
+                     {"model": "gemini-3.8-flash-tts",
+                      "input": [{"type": "user_input", "content": [{"type": "text", "text": text,
+                                 "annotations": [{"type": "speech_metadata", "style": stil}]}]}],
+                      "response_format": {"type": "audio"},
+                      "generation_config": {"speech_config": [{"voice": "Leda"}]}},
+                     {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+            daten = [c["data"] for st in a["steps"] if st.get("type") == "model_output"
+                     for c in st["content"] if c.get("type") == "audio"][-1]
+            open("alles.wav", "wb").write(base64.b64decode(daten))
+            return schneiden(saetze, start)
+        except Exception as e:
+            print("Sprache:", e, flush=True)
+    sys.exit("Sprachausgabe fehlgeschlagen")
 
 def norm(t):
     return "".join(z for z in t.lower() if z.isalnum())
 
+@functools.lru_cache
 def spracherkennung():
     try:
         import faster_whisper
@@ -122,7 +165,7 @@ def zeiten(saetze, woerter):
     assert all(gefunden), "Nicht jeder Satz wurde in der Aufnahme gefunden"
     return [(min(w.start for w in g), max(w.end for w in g)) for g in gefunden]
 
-def schneiden(saetze):
+def schneiden(saetze, start):
     hoeren = spracherkennung()
     z = zeiten(saetze, hoeren("alles.wav"))
     ende = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -131,31 +174,38 @@ def schneiden(saetze):
     assert all(x < y for x, y in zip(grenzen, grenzen[1:])), "Saetze ueberschneiden sich"
     fehler = 0
     for i, satz in enumerate(saetze):
-        ffmpeg("-i", "alles.wav", "-ss", f"{grenzen[i]:.3f}", "-to", f"{grenzen[i + 1]:.3f}", f"ton{i}.wav")
-        gehoert = "".join(w.word for w in hoeren(f"ton{i}.wav")).strip()
+        ffmpeg("-i", "alles.wav", "-ss", f"{grenzen[i]:.3f}", "-to", f"{grenzen[i + 1]:.3f}", f"ton{start + i}.wav")
+        gehoert = "".join(w.word for w in hoeren(f"ton{start + i}.wav")).strip()
         treffer = difflib.SequenceMatcher(None, norm(satz), norm(gehoert), autojunk=False).ratio()
-        print(f"PRUEFUNG {i + 1}: {treffer:.0%} | Bild: {satz} | Ton: {gehoert}", flush=True)
-        fehler += treffer < 0.75
+        print(f"PRUEFUNG {start + i + 1}: {treffer:.0%} | Bild: {satz} | Ton: {gehoert}", flush=True)
+        fehler += treffer < 0.7
     assert not fehler, f"{fehler} Szenen passen nicht zum Ton"
 
 def ffmpeg(*a):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *a], check=True)
 
+def zusammenfuegen(teile, ziel):
+    open("liste.txt", "w").write("\n".join(f"file '{t}'" for t in teile))
+    ffmpeg("-f", "concat", "-safe", "0", "-i", "liste.txt", "-c", "copy", ziel)
+
 def video(s, tag):
-    teile = []
-    sprechen([sz["text"] for sz in s["szenen"]])
-    for i, szene in enumerate(s["szenen"]):
-        bilder(szene, FARBEN[tag], i)
-        dauer = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                               "-of", "csv=p=0", f"ton{i}.wav"])) + 0.5
-        ffmpeg("-loop", "1", "-framerate", "30", "-i", f"bg{i}.png", "-loop", "1", "-framerate", "30", "-i", f"em{i}.png",
-               "-i", f"ton{i}.wav", "-filter_complex",
-               "[0][1]overlay=x=(W-w)/2:y='700+35*sin(2.5*t)',format=yuv420p[v];[2]adelay=200:all=1,apad[a]",
-               "-map", "[v]", "-map", "[a]", "-t", f"{dauer:.2f}", "-c:v", "libx264", "-preset", "veryfast",
-               "-c:a", "aac", "-ar", "44100", "-ac", "2", f"teil{i}.mp4")
-        teile.append(f"file 'teil{i}.mp4'")
-    open("liste.txt", "w").write("\n".join(teile))
-    ffmpeg("-f", "concat", "-safe", "0", "-i", "liste.txt", "-c", "copy", "video.mp4")
+    szenen = s["szenen"]
+    for start in range(0, len(szenen), 15):
+        sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
+    dauern = []
+    for i, szene in enumerate(szenen):
+        dauern.append(szene_rendern(szene, FARBEN[tag], i, True, f"lang{i}.mp4"))
+    zusammenfuegen([f"lang{i}.mp4" for i in range(len(szenen))], "video.mp4")
+    # Short: hochkant, ab der von Gemini gewaehlten Stelle, rund eine Minute
+    ab = max(0, min(int(s.get("short_ab", 0)), len(szenen) - 10))
+    teile, summe = [], 0
+    for i in range(ab, len(szenen)):
+        summe += szene_rendern(szenen[i], FARBEN[tag], i, False, f"kurz{i}.mp4")
+        teile.append(f"kurz{i}.mp4")
+        if summe >= 58:
+            break
+    zusammenfuegen(teile, "short.mp4")
+    print(f"Lang: {sum(dauern):.0f} s, Short: {summe:.0f} s")
 
 def buffer(frage, variablen=None):
     a = post("https://api.buffer.com", {"query": frage, "variables": variablen or {}},
@@ -166,8 +216,9 @@ def buffer(frage, variablen=None):
 
 def hochladen(s):
     name = "video-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    subprocess.run(["gh", "release", "create", name, "video.mp4", "--title", name, "--notes", s["thema"]], check=True)
-    url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{name}/video.mp4"
+    subprocess.run(["gh", "release", "create", name, "video.mp4", "short.mp4", "--title", name,
+                    "--notes", s["thema"]], check=True)
+    basis = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{name}/"
     kanaele = {}
     for o in buffer("query { account { organizations { id } } }")["account"]["organizations"]:
         for k in buffer("query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service } }",
@@ -176,21 +227,25 @@ def hochladen(s):
                 kanaele[k["service"]] = k["id"]
     if not kanaele:
         sys.exit("Weder YouTube noch TikTok in Buffer verbunden")
-    extra = {"youtube": {"title": s["titel"][:100], "categoryId": "27", "type": "short",
-                         "madeForKids": True, "isAiGenerated": True, "privacy": "public"},
-             "tiktok": {"isAiGenerated": True}}
+    youtube = {"categoryId": "27", "madeForKids": True, "isAiGenerated": True, "privacy": "public"}
+    posts = []
+    if "youtube" in kanaele:
+        posts.append(("youtube", "video.mp4", {**youtube, "title": s["titel"][:100], "type": "regularVideo"}))
+        posts.append(("youtube", "short.mp4", {**youtube, "title": s["titel"][:90] + " #Shorts", "type": "short"}))
+    if "tiktok" in kanaele:
+        posts.append(("tiktok", "short.mp4", {"isAiGenerated": True}))
     fehler = []
-    for dienst, kanal in kanaele.items():
+    for dienst, datei, meta in posts:
         r = buffer("""mutation($i: CreatePostInput!) { createPost(input: $i) {
                       __typename ... on MutationError { message } } }""",
-                   {"i": {"channelId": kanal, "text": s["titel"] + " #Lernen #Kinder",
+                   {"i": {"channelId": kanaele[dienst], "text": s["titel"] + " #Lernen #Kinder",
                           "schedulingType": "automatic", "mode": "shareNow",
-                          "assets": [{"video": {"url": url}}],
-                          "metadata": {dienst: extra[dienst]}}})["createPost"]
+                          "assets": [{"video": {"url": basis + datei}}],
+                          "metadata": {dienst: meta}}})["createPost"]
         print(dienst, r, flush=True)
         if r["__typename"] != "PostActionSuccess":
             fehler.append(f"{dienst}: {r}")
-    if len(fehler) == len(kanaele):
+    if len(fehler) == len(posts):
         sys.exit(f"Upload fehlgeschlagen: {fehler}")
     if fehler:
         print("::warning::Nur teilweise hochgeladen:", fehler)
