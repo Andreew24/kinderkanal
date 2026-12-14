@@ -218,9 +218,12 @@ jobs:
       - run: pip install pillow && python posten.py posten
         env:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          NUR_TEST: ${{ inputs.nur_test }}
           GH_TOKEN: ${{ github.token }}
       - run: |
           git config user.name bot
           git config user.email bot@users.noreply.github.com
-          git add verlauf.txt
-          git commit -m "Verlauf" && git push
+          if [ -f verlauf.txt ]; then
+            git add verlauf.txt
+            git diff --cached --quiet || (git commit -m "Verlauf" && git push)
+          fi
