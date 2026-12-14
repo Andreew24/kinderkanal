@@ -103,7 +103,7 @@ def film_pruefen(film, liste):
             naechster = min([beginn[j] for j in sichtbar if j > k] or [ende])
             dauer = schluss[k] - beginn[k]
             zeiten = [beginn[k] + 0.3 * dauer, beginn[k] + 0.8 * dauer,
-                      max(schluss[k] + 0.05, min(schluss[k] + 0.35, naechster - 0.55))]  # kurz nach dem Satz, vor der Blende
+                      max(schluss[k] - 0.1, min(schluss[k] + 0.15, naechster - 0.6))]  # Satzende, sicher noch in dieser Szene
             for n, t in enumerate(zeiten):
                 t = min(t, ende - 0.05)
                 bilder.append(beschriften(standbild(datei, t),
@@ -122,7 +122,11 @@ def film_pruefen(film, liste):
             "Ente im dritten Bild wirklich unter Wasser sein. Sagt er, dass jemand auf einem Stein sitzt, sitzt er "
             "sichtbar auf einem Stein.\n"
             "2. Nichts im Bild widerspricht dem Satz (falsches Tier, falscher Ort, falsche Anzahl).\n"
-            "3. Benni ist der braune Biber. Sein Mund darf nur offen sein, während man Bennis EIGENE Worte hört "
+            "Wichtig: Die Schrift oben im Bild ist nur ein Untertitel, beachte sie nicht. Herzen, Sterne, Noten, Funkeln "
+            "und Tropfen sind erlaubte Verzierungen.\n"
+            "3. Benni ist der braune Biber. Er hat IMMER zwei weiße Biberzähne, die man auch bei geschlossenem Mund "
+            "sieht; das ist kein offener Mund. Offen ist der Mund nur, wenn um die Zähne eine rosa oder dunkle "
+            "Mundöffnung zu sehen ist. Sein Mund darf nur offen sein, während man Bennis EIGENE Worte hört "
             "(wörtliche Rede von Benni). Erzählt die Erzählerin, spricht ein anderes Tier oder ist Stille, muss Bennis "
             "Mund geschlossen sein. Spricht Benni selbst und sein Mund ist in allen Bildern dieser Worte zu, ist das "
             "auch ein Fehler.\n"
