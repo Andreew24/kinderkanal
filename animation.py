@@ -206,9 +206,9 @@ def plaetze(n, b, h, benni=False):
                 for k, x in enumerate([0.3, 0.64, 0.85][:n])]
     if h > b:
         if n == 1:
-            return [(b * 0.5, h * 0.6, 640)]
-        rest = [(b * 0.5, h * 0.82, 420)] if n == 2 else [(b * 0.27, h * 0.82, 380), (b * 0.73, h * 0.82, 380)]
-        return [(b * 0.5, h * 0.52, 600)] + rest
+            return [(b * 0.5, h * 0.67, 640)]
+        rest = [(b * 0.76, h * 0.86, 360)] if n == 2 else [(b * 0.27, h * 0.85, 360), (b * 0.73, h * 0.85, 360)]
+        return [(b * 0.5, h * 0.65, 600)] + rest
     xs = {1: [0.5], 2: [0.33, 0.68], 3: [0.22, 0.52, 0.8]}[n]
     return [(x * b, h * (0.69 if k == 0 else 0.73), 460 if k == 0 else 340) for k, x in enumerate(xs)]
 
@@ -372,8 +372,13 @@ def vorbereiten(szene):
                 anzahl = max(1, min(10, int(f.get("anzahl") or 1)))
             except (TypeError, ValueError):
                 anzahl = 1
-            figuren.append((z, f.get("aktion") if f.get("aktion") in AKTIONEN else "stehen", anzahl))
+            aktion = f.get("aktion") if f.get("aktion") in AKTIONEN else "stehen"
+            if z == BENNI and aktion in ("drehen", "wachsen", "fliegen", "fallen"):
+                aktion = "huepfen"
+            figuren.append((z, aktion, anzahl))
     effekt = szene.get("effekt") if szene.get("effekt") in EFFEKTE else "keine"
+    if ort == "unterwasser" and effekt in ("tropfen", "platsch"):
+        effekt = "keine"
     denk = str(szene.get("denkbild") or "").strip()
     return ort, figuren or [("⭐", "drehen", 1)], effekt, denk if denk and emoji(denk, 64).getbbox() else ""
 
@@ -404,7 +409,8 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
                       4 * math.sin(t * 3 + k))
     else:
         benni = figuren[0][0] == BENNI
-        if ort == "fluss" and not any(a in ("schwimmen", "tauchen") for _, a, _ in figuren):
+        schwimmt = ort == "fluss" and figuren[0][1] in ("schwimmen", "tauchen")
+        if ort == "fluss" and not schwimmt:
             ImageDraw.Draw(bild).ellipse((-b * 0.2, h * 0.8, b * 1.2, h * 1.5), fill=(96, 150, 60),
                                          outline=(150, 120, 70), width=14)
         for k, ((z, a, _), (x, y, g)) in enumerate(zip(figuren, plaetze(len(figuren), b, h, benni))):
@@ -412,13 +418,13 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
                 a = "schwimmen"
             if z in bekannt and a in ("laufen", "kommen", "fallen", "wachsen"):
                 a = "stehen"  # war schon da, kommt nicht noch einmal herein
+            if schwimmt and k and h > b:
+                y = h * 0.8  # hochkant: die anderen schwimmen weiter vorn
             pos = figur(bild, z, a, x, y, g, t, zeit, dauer, k, mund, bool(bekannt) and z not in bekannt)
             if k == 0:
                 haupt = (*pos, g)
-    if ort == "fluss":
-        schwimmt = any(a in ("schwimmen", "tauchen") for _, a, _ in figuren)
-        if schwimmt:
-            wellen(bild, zeit, int(h * (0.76 if b > h else 0.86)), (34, 112, 184), 22, 0)
+                if schwimmt:  # Wasser vor die Hauptfigur, sie ist zum Teil eingetaucht
+                    wellen(bild, zeit, int(y + g * 0.13), (34, 112, 184), 22, 0)
     effekte(bild, effekt, denk, t, *haupt)
     bild = kamera(bild, zeit)
     titel, ecke = titelbild(szene["text"], b, h)
