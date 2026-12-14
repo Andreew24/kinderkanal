@@ -77,8 +77,13 @@ class AufpasserTest(unittest.TestCase):
         aufpasser.nachholen()
         self.assertEqual(gh.schreiben, [])
 
-    def test_testlauf_von_hand_blockiert_nicht(self):
+    def test_kein_zweiter_lauf_neben_lauf_von_hand(self):
         gh = self.mit(FalschesGitHub(laeufe=[lauf(event="workflow_dispatch", wer="Andreew24", status="in_progress")]))
+        aufpasser.nachholen()
+        self.assertEqual(gh.schreiben, [])
+
+    def test_fertiger_lauf_von_hand_blockiert_nicht(self):
+        gh = self.mit(FalschesGitHub(laeufe=[lauf(event="workflow_dispatch", wer="Andreew24", conclusion="failure")]))
         aufpasser.nachholen()
         self.assertEqual(len(gh.schreiben), 1)
 
