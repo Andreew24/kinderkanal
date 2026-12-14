@@ -1,11 +1,85 @@
-# Einmalige Einrichtung
+# Kinderkanal: Anleitung
 
-1. YouTube-Kanal erstellen und in YouTube Studio auf "Speziell für Kinder" stellen.
-2. buffer.com: kostenloses Konto, YouTube-Kanal verbinden, unter publish.buffer.com/settings/api einen API-Key erstellen.
-3. aistudio.google.com: kostenlosen Gemini-API-Key erstellen.
-4. github.com: ein ÖFFENTLICHES Repository anlegen und diese Dateien hochladen (Ordnerstruktur beibehalten).
-5. Im Repository: Settings > Secrets and variables > Actions > GEMINI_API_KEY und BUFFER_API_KEY anlegen.
-6. Actions > "Tägliches Lernvideo" > Run workflow (Haken "nur testen" lassen). Video unter "Artifacts" ansehen.
-7. Passt alles, noch einmal ohne Haken starten. Danach läuft es täglich von selbst.
+## Ziel
 
-Die Keys nie in eine Datei oder in einen Chat schreiben. Videos sind im öffentlichen Repository für jeden sichtbar.
+Ein deutscher Lernkanal für Kinder von 3 bis 6 Jahren, der von selbst läuft. Jeden Tag entsteht eine neue Geschichte mit Benni, dem Biber-Kind:
+
+- ein langes Video (ca. 5 Minuten, quer) für YouTube
+- ein Short (ca. 1 Minute, hochkant) für YouTube Shorts und TikTok
+
+Alles ist gezeichnet und kostenlos. Niemand muss etwas von Hand machen.
+
+## So läuft ein Video ab
+
+1. **Geschichte:** Gemini schreibt eine Geschichte (42 bis 45 Szenen) zum Thema des Wochentags. Themen aus `verlauf.txt` werden nicht wiederholt.
+2. **Prüfung:** Gemini prüft die Geschichte noch einmal auf falsche Fakten und Fehler.
+3. **Bildkontrolle:** Gemini sieht sich Standbilder jeder Szene an und bessert aus, was nicht zum Satz passt (bis zu 3 Runden).
+4. **Sprache:** Gemini liest die Geschichte vor (Stimme „Leda“). Eine Spracherkennung prüft danach, ob jeder Satz zum Bild passt.
+5. **Zeichnen:** `animation.py`, `zeichnungen.py` und `biber.py` zeichnen jede Szene. Benni bewegt den Mund nur, wenn er selbst spricht.
+6. **Veröffentlichen:** Die Videos kommen als Release ins GitHub-Projekt. Buffer holt sie dort ab und stellt sie auf YouTube und TikTok.
+
+Die Dateien:
+
+| Datei | Aufgabe |
+|---|---|
+| `video.py` | Geschichte, Prüfung, Bildkontrolle, Sprache, Upload |
+| `animation.py` | Orte, Bewegungen, Effekte, Video einer Szene |
+| `zeichnungen.py` | Tiere und Dinge |
+| `biber.py` | Benni Biber |
+| `.github/workflows/taeglich.yml` | Der tägliche Ablauf |
+
+## Wann es läuft
+
+- **Automatisch:** jeden Tag um 08:17 Uhr Winterzeit (09:17 Uhr Sommerzeit). Dieser Lauf veröffentlicht, wenn Buffer eingerichtet ist.
+- **Von Hand:** im GitHub-Projekt unter *Actions > Tägliches Lernvideo > Run workflow*.
+  - Haken **nur_test** gesetzt (Standard): Das Video wird nur erstellt, nicht veröffentlicht.
+  - Haken weg: Das Video wird wie beim automatischen Lauf veröffentlicht.
+
+Nach jedem Lauf liegen `video.mp4` und `short.mp4` unter *Artifacts* zum Ansehen bereit.
+
+## Geheime Schlüssel (Secrets)
+
+Im GitHub-Projekt unter *Settings > Secrets and variables > Actions* anlegen:
+
+| Name | Woher | Wofür |
+|---|---|---|
+| `GEMINI_API_KEY` | [aistudio.google.com](https://aistudio.google.com), kostenlos | Geschichte, Prüfung, Sprache |
+| `BUFFER_API_KEY` | [publish.buffer.com/settings/api](https://publish.buffer.com/settings/api) | Upload zu YouTube und TikTok |
+
+Fehlt `BUFFER_API_KEY`, wird nur das Video erstellt und nichts veröffentlicht.
+
+**Schlüssel nie in eine Datei, in einen Chat oder in eine Nachricht schreiben.** Nur als Secret hinterlegen.
+
+## Gemini: Modelle und Gratis-Grenzen
+
+| Modell | Wofür | Aufrufe je Video |
+|---|---|---|
+| `gemini-flash-latest` | Geschichte, Prüfung, Bildkontrolle | 3 bis 5 |
+| `gemini-3.8-flash-tts` | Sprache | 3 |
+
+- Die Sprache ist die engste Grenze: in der Gratis-Stufe ca. 10 Aufrufe pro Tag und höchstens 3 pro Minute. Ein Video braucht 3. Also gehen etwa 3 Videos pro Tag, Tests eingerechnet.
+- Das Tageskontingent wird gegen 9 Uhr (deutsche Zeit) zurückgesetzt.
+- Meldet Gemini „zu viele Anfragen“ oder „nicht erreichbar“, ist meist das Kontingent aufgebraucht. Dann am nächsten Tag nach 9 Uhr neu starten.
+- Die genauen Grenzen ändert Google ab und zu. Aktueller Stand: [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) und in AI Studio unter *Usage*.
+- Ein anderes Modell für die Geschichte geht über die Umgebungsvariable `GEMINI_MODEL`.
+
+## Buffer einrichten (einmalig)
+
+1. **YouTube:** Kanal erstellen. In YouTube Studio unter *Einstellungen > Kanal > Erweiterte Einstellungen* auf **„Ja, als speziell für Kinder festlegen“** stellen.
+2. **TikTok:** Konto erstellen.
+3. **Buffer:** kostenloses Konto auf [buffer.com](https://buffer.com) anlegen und YouTube und TikTok verbinden.
+4. **Schlüssel:** auf [publish.buffer.com/settings/api](https://publish.buffer.com/settings/api) einen API-Schlüssel erstellen und im GitHub-Projekt als Secret `BUFFER_API_KEY` speichern.
+5. **Test:** einen Lauf von Hand mit Haken *nur_test* starten und das Video unter *Artifacts* ansehen.
+6. Passt alles, einen Lauf ohne Haken starten und auf YouTube und TikTok nachsehen. Danach veröffentlicht der tägliche Lauf von selbst.
+
+Was beim Upload passiert:
+
+- YouTube: langes Video und Short, öffentlich, „Speziell für Kinder“, als KI-erstellt markiert, Kategorie Bildung.
+- TikTok: der Short, als KI-erstellt markiert.
+- Ist nur einer der beiden Dienste verbunden, wird nur dorthin hochgeladen.
+- Nach dem Upload wird das Thema in `verlauf.txt` gespeichert.
+
+## Gut zu wissen
+
+- Das GitHub-Projekt muss **öffentlich** sein, damit Buffer die Videos abholen kann. Damit sind auch die Videos im Projekt für jeden sichtbar.
+- Der Upload über Buffer wurde noch nie mit einem echten Konto getestet. Den ersten echten Lauf also gut beobachten.
