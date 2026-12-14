@@ -1,7 +1,7 @@
 name: Tägliches Lernvideo
 on:
   schedule:
-    - cron: "17 7,14 * * *"   # 08:17 und 15:17 Uhr (Winter), im Sommer eine Stunde später
+    - cron: "17 7 * * *"   # einmal am Tag, 08:17 Uhr (Winter)
   workflow_dispatch:
     inputs:
       nur_test:
@@ -27,7 +27,9 @@ jobs:
         if: always()
         with:
           name: video
-          path: video.mp4
+          path: |
+            video.mp4
+            short.mp4
           if-no-files-found: ignore
       - if: ${{ inputs.nur_test != true }}
         run: |
