@@ -30,10 +30,11 @@ Die Dateien:
 
 ## Wann es läuft
 
-- **Automatisch:** jeden Tag um 08:17 Uhr Winterzeit (09:17 Uhr Sommerzeit). Dieser Lauf veröffentlicht, wenn Buffer eingerichtet ist.
+- **Automatisch:** Jeden Tag um 09:37 Uhr (Berliner Zeit) entsteht das Video und wird geprüft. Um 16:00 Uhr postet der Poster es, aber nur, wenn der Prüfer es freigegeben hat. Die Uhrzeit zum Posten steht in `.github/workflows/posten.yml`.
+  - Warum 09:37 Uhr: Die Gratis-Grenzen von Gemini werden jeden Tag um 09:00 Uhr deutscher Zeit zurückgesetzt.
 - **Von Hand:** im GitHub-Projekt unter *Actions > Tägliches Lernvideo > Run workflow*.
-  - Haken **nur_test** gesetzt (Standard): Das Video wird nur erstellt, nicht veröffentlicht.
-  - Haken weg: Das Video wird wie beim automatischen Lauf veröffentlicht.
+  - Haken **nur_test** gesetzt (Standard): Das Video wird nur erstellt und geprüft, nicht gepostet.
+  - Haken weg: Das Video wird wie beim automatischen Lauf für den Poster bereitgelegt.
 
 Nach jedem Lauf liegen `video.mp4` und `short.mp4` unter *Artifacts* zum Ansehen bereit.
 
