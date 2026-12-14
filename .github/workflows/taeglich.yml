@@ -4,14 +4,15 @@ name: Tägliches Lernvideo
 #   2. Ersteller  zeichnet, animiert, vertont und schneidet das Video
 #   3. Prüfer     sieht NUR das fertige Video und den gesprochenen Text und prüft, ob Bild und Satz zusammenpassen.
 #                 Findet er Fehler, geht es zurück an den Ersteller (höchstens 2 Mal).
-#   4. Poster     postet nur, was der Prüfer freigegeben hat.
+#   4. Poster     postet nur, was der Prüfer freigegeben hat, zur Uhrzeit aus posten.yml.
 on:
   schedule:
-    - cron: "17 7 * * *"   # einmal am Tag, 08:17 Uhr (Winter)
+    - cron: "17 8 * * *"   # Video wird jeden Morgen um 08:17 Uhr erstellt und geprüft
+      timezone: "Europe/Berlin"
   workflow_dispatch:
     inputs:
       nur_test:
-        description: "Nur Video erstellen und prüfen, nicht posten"
+        description: "Nur Video erstellen und prüfen, nicht für den Poster bereitlegen"
         type: boolean
         default: true
 permissions:
@@ -192,8 +193,8 @@ jobs:
           path: pruefstand/befund.json
           if-no-files-found: ignore
 
-  posten:
-    name: "4. Poster"
+  freigabe:
+    name: "Freigegebenes Video für den Poster bereitlegen"
     needs: [ideen, pruefen_1, pruefen_2, pruefen_3]
     if: >-
       always() && inputs.nur_test != true &&
@@ -202,28 +203,21 @@ jobs:
     env:
       RUNDE: ${{ needs.pruefen_1.outputs.ok == 'true' && '1' || needs.pruefen_2.outputs.ok == 'true' && '2' || '3' }}
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: fertig-${{ env.RUNDE }}
-          path: posten
+          path: zum-posten
       - uses: actions/download-artifact@v4
         with:
           name: befund-${{ env.RUNDE }}
-          path: posten
+          path: zum-posten
       - uses: actions/download-artifact@v4
         with:
           name: geschichte
-          path: posten
-      - run: pip install pillow && python posten.py posten
-        env:
-          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
-          NUR_TEST: ${{ inputs.nur_test }}
-          GH_TOKEN: ${{ github.token }}
-      - run: |
-          git config user.name bot
-          git config user.email bot@users.noreply.github.com
-          if [ -f verlauf.txt ]; then
-            git add verlauf.txt
-            git diff --cached --quiet || (git commit -m "Verlauf" && git push)
-          fi
+          path: zum-posten
+      # Der Poster (posten.yml) holt sich das zur eingestellten Uhrzeit ab.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zum-posten
+          path: zum-posten
+          retention-days: 2
