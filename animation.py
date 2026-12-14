@@ -659,16 +659,13 @@ def dauer_von(i):
 
 
 def sitze_weiter(vorher, info, text):
-    """Wer auf einem Stein sitzt, bleibt dort, bis er herunterspringt oder der Ort wechselt."""
+    """Sitzen gilt nur fuer die Szene, die es sagt. Ausnahme: der Sprung vom Sitz in der Szene danach."""
     _, figuren, _, _, neu = info
-    jetzt = {z: (d, "daneben" if s in ("absprung", "daneben") else s) for z, (d, s) in vorher.items()}
-    for z, d in neu.items():
-        jetzt[z] = (d, "drauf")
-    springt = [z for z, a, _ in figuren if a == "huepfen" or re.search(r"(spring|h\u00fcpf)", text.lower())]
-    if re.search(WEG, text.lower()) and springt:
+    jetzt = {z: (d, "drauf") for z, d in neu.items()}
+    if re.search(WEG, text.lower()):
         wer = genannt(text.lower()[:re.search(r"(spring|h\u00fcpf)", text.lower()).start()], figuren)
-        if wer in jetzt and jetzt[wer][1] == "drauf":
-            jetzt[wer] = (jetzt[wer][0], "absprung")
+        if vorher.get(wer, ("", ""))[1] == "drauf":
+            jetzt[wer] = (vorher[wer][0], "absprung")
     return jetzt
 
 

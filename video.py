@@ -40,12 +40,13 @@ def formvorgabe():
             'Kürzel, als Tiere: ' + ", ".join(f"{k} {v}" for k, v in animation.FIGUREN.items()) + '; als Dinge: '
             + ", ".join(f"{k} {v}" for k, v in STORY_DINGE.items()) + '. Die Ente ist gelb, der Fisch blau, der Hase grau, der Fuchs orange. Die Geschichte darf nur von diesen Tieren und '
             'sichtbaren Dingen erzählen, denn anderes kann nicht gezeigt werden. "denkbild" auch nur daraus. '
-            '"aktion" ist genau eine von: ' + ", ".join(animation.AKTIONEN) + ' und muss zeigen, was passiert. '
+            '"aktion" ist genau eine von: ' + ", ".join(a for a in animation.AKTIONEN if a != "laufen") + ' und muss zeigen, was passiert. '
             'Alles, was der Text sagt, muss im Bild zu sehen sein. Sitzt oder steht jemand laut Text auf einem Stein, '
             'Ast oder im Bett, steht in seinem "auf" das Kürzel 🪨, 🪵 oder 🛏️, sonst ist "auf" leer. '
             'Sagt der Text "taucht", hat diese Figur die aktion "tauchen" (nur bei fluss oder unterwasser). '
             'Der Text darf keine Handlung beschreiben, die keine aktion zeigen kann (zum Beispiel essen, tragen, '
-            'geben, klettern, bauen). '
+            'geben, klettern, bauen, laufen, rennen, gehen). '
+            'Bleibt jemand sitzen, steht sein "auf" auch in den folgenden Szenen; sonst ist es wieder leer. '
             '"anzahl" ist 1, nur wenn im Text etwas gezählt wird die genannte Zahl (höchstens 10). '
             '"effekt" ist genau einer von: ' + ", ".join(animation.EFFEKTE) + '. '
             '"denkbild" ist nur bei effekt denkblase ein Emoji, sonst leer. '
@@ -97,9 +98,9 @@ def bildpruefung(s):
                 "Du kontrollierst ein Kindervideo. Jede Bildzeile zeigt eine Szene (Nr) zu drei Zeitpunkten, oben steht "
                 "der Satz, den das Kind HÖRT. Kinder können nicht lesen: Alles Gesagte muss zu sehen sein (wer, wie viele, "
                 "wo, worauf, welche Handlung, welche Farbe). Sei streng und prüfe jede Zeile einzeln. Melde nur Szenen, "
-                'die nicht passen, als JSON: {"fehler": [{"nr": int, "problem": str, "szene": {vollständige korrigierte '
-                'Szene}}]}. Kann das Bild etwas nicht zeigen, ändere den Satz so, dass er beschreibt, was zu sehen ist; '
-                "die Geschichte muss dabei logisch bleiben. Für die Felder der Szene gilt diese Vorgabe: "
+                'die wirklich nicht passen, als JSON: {"fehler": [{"nr": int, "problem": str, "szene": {vollständige korrigierte '
+                'Szene}}]}. Ändere zuerst ort, figuren, aktion oder auf, damit das Bild zum Satz passt. Den Satz änderst du nur, '
+                'wenn das Bild es wirklich nicht zeigen kann; er muss natürlich klingen und zur Geschichte passen. Für die Felder der Szene gilt diese Vorgabe: '
                 f"{formvorgabe()}\nSzenen:\n{liste}", boegen)
         except SystemExit:
             print("::warning::Bildkontrolle nicht möglich, Geschichte bleibt wie sie ist", flush=True)

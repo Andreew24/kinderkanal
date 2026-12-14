@@ -95,7 +95,9 @@ def pfote(d, t, art, x, versatz, farbe, gang=0.0, stark=1.0, dy=0.0):
         winkel *= 0.8 * stark
         laenge = bodenlaenge(laenge, winkel, hub * stark)
     elif art == "winken" and versatz == 0:
-        winkel = -8 + stark * (-112 + 20 * math.sin(t * 7))  # Arm hebt sich weich
+        winkel = -8 + stark * (-112 + 16 * math.sin(t * 7))  # Arm hebt sich weich nach vorn oben
+        laenge += stark * 130
+        x, dy = x + stark * 50, dy - stark * 45
     else:
         winkel = -8 + 2 * math.sin(t * 1.6 + versatz)
     fuss = glied(d, (x, 505 + dy), winkel, laenge, 50, farbe)
@@ -161,8 +163,8 @@ def biber(breite, t, art="stehen", mund=0.0, gang=0.0, stark=1.0):
         d.rounded_rectangle((zx, ky + 66, zx + 26, ky + 110), 7, fill=(255, 252, 235), outline=RAND, width=5)
     oval(d, (kx + 112, ky + 22), 38, 27, (60, 35, 30))
     d.ellipse((kx + 96, ky + 8, kx + 112, ky + 18), fill=(150, 120, 110))
-    for dy, neigung in [(36, -18), (56, 4), (76, 24)]:
-        d.line([(kx + 140, ky + dy), (kx + 232, ky + dy + neigung)], fill=(90, 60, 45), width=4)
+    for haar, neigung in [(36, -18), (56, 4), (76, 24)]:
+        d.line([(kx + 140, ky + haar), (kx + 232, ky + haar + neigung)], fill=(90, 60, 45), width=4)
 
     pfote(d, t, art, 650, math.pi + 0.3 if art == "laufen" else 0, FELL, gang, stark, dy)
     return bild.resize((breite, breite * CH // CW), Image.LANCZOS, reducing_gap=2.0)
