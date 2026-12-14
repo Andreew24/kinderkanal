@@ -98,15 +98,20 @@ def nachbessern(s, befund):
         eintraege = antwort.get("szenen") if isinstance(antwort, dict) else antwort
         if isinstance(eintraege, dict):  # {"3": {...}} statt Liste
             eintraege = [{"nr": k, "szene": v} for k, v in eintraege.items()]
-        for e in eintraege or []:
-            if not isinstance(e, dict):
-                continue
+        eintraege = [e for e in eintraege or [] if isinstance(e, dict)]
+        ohne_nr = not any("nr" in e for e in eintraege)
+        if ohne_nr and len(eintraege) == len(szenen):  # ganze Geschichte zurueck: Reihenfolge = Nummer
+            eintraege = [{"nr": i, "szene": e} for i, e in enumerate(eintraege)]
+        elif ohne_nr and len(eintraege) == len(bild):  # nur die gemeldeten Szenen, in derselben Reihenfolge
+            eintraege = [{"nr": i, "szene": e} for i, e in zip(sorted(bild), eintraege)]
+        for e in eintraege:
             nr, neu = e.get("nr"), e.get("szene") or {k: v for k, v in e.items() if k != "nr"}
             try:
                 nr = int(nr)
             except (TypeError, ValueError):
                 continue
-            if nr in bild and isinstance(neu, dict) and neu.get("text") and isinstance(neu.get("figuren"), list):
+            if nr in bild and isinstance(neu, dict) and neu.get("text") and isinstance(neu.get("figuren"), list) \
+                    and neu != szenen[nr]:
                 if neu["text"] != szenen[nr]["text"]:
                     neu_ton.add(nr)
                 print(f"NACHGEBESSERT {nr + 1}: {'; '.join(bild[nr])} -> {neu['text']}", flush=True)

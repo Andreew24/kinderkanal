@@ -102,8 +102,8 @@ def film_pruefen(film, liste):
         for k in gruppe:
             naechster = min([beginn[j] for j in sichtbar if j > k] or [ende])
             dauer = schluss[k] - beginn[k]
-            zeiten = [beginn[k] + 0.3 * dauer, beginn[k] + 0.8 * dauer,
-                      max(schluss[k] - 0.1, min(schluss[k] + 0.15, naechster - 0.6))]  # Satzende, sicher noch in dieser Szene
+            zeiten = [beginn[k] + 0.25 * dauer, beginn[k] + 0.6 * dauer,
+                      max(beginn[k] + 0.8 * dauer, min(schluss[k] - 0.25, naechster - 0.8))]  # Satzende, sicher vor Blende und naechster Szene
             for n, t in enumerate(zeiten):
                 t = min(t, ende - 0.05)
                 bilder.append(beschriften(standbild(datei, t),
