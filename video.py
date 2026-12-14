@@ -33,7 +33,7 @@ def skript(tag):
             '"szenen": [{"text": str, "emoji": str, "farbe": str}]}. '
             '"farbe" ist die Hintergrundfarbe, eine von: ' + ", ".join(HINTERGRUND) + '. '
             "Nennt der Satz eine Farbe oder einen Ort (Himmel, Wiese, Nacht), muss farbe genau dazu passen. "
-            "Das Emoji muss genau das zeigen, was der Satz nennt. Verwende nur Dinge, für die es ein passendes Emoji gibt.")
+            "Das Emoji muss genau das zeigen, was der Satz nennt. Verwende nur Dinge, für die es ein passendes Emoji gibt. Nenne bei Tieren und Dingen keine Farbe, die das Emoji nicht zeigt (die Katze 🐈 ist zum Beispiel orange).")
     s = gemini(f"Schreibe ein deutsches Lernvideo für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
                "Etwa 60 Sekunden: genau 13 bis 14 Szenen, je ein kurzer, einfacher Satz (max 12 Wörter), "
                "genau ein passendes Emoji je Szene. Freundliche Begrüßung, ein Mitmach-Quiz, Verabschiedung. "
