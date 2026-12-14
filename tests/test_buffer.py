@@ -81,13 +81,12 @@ class Hochladen(unittest.TestCase):
             else:
                 self.assertIs(meta["tiktok"]["isAiGenerated"], True)
 
-    def test_tiktok_bekommt_nur_short(self, run):
+    def test_tiktok_bekommt_beide_videos(self, run):
         buffer, _ = self.lauf(BEIDE)
         tt = [p for p in buffer.posts() if "tiktok" in p["metadata"]]
-        self.assertEqual(len(tt), 1)
-        self.assertEqual(tt[0]["channelId"], "tt1")
-        self.assertTrue(tt[0]["assets"][0]["video"]["url"].endswith("/short.mp4"))
-        self.assertEqual(len(buffer.posts()), 3)  # Facebook wird ignoriert
+        self.assertEqual([p["channelId"] for p in tt], ["tt1", "tt1"])
+        self.assertEqual([p["assets"][0]["video"]["url"].rsplit("/", 1)[1] for p in tt], ["video.mp4", "short.mp4"])
+        self.assertEqual(len(buffer.posts()), 4)  # Facebook wird ignoriert
 
     def test_release_erst_nach_kanalpruefung(self, run):
         with self.assertRaises(SystemExit):
@@ -98,7 +97,7 @@ class Hochladen(unittest.TestCase):
         kanaele = [{"id": "yt1", "service": "youtube", "isDisconnected": True, "isLocked": False},
                    {"id": "tt1", "service": "tiktok", "isDisconnected": False, "isLocked": False}]
         buffer, _ = self.lauf(kanaele)
-        self.assertEqual([next(iter(p["metadata"])) for p in buffer.posts()], ["tiktok"])
+        self.assertEqual([next(iter(p["metadata"])) for p in buffer.posts()], ["tiktok", "tiktok"])
 
     def test_teilweiser_fehler_bricht_nicht_ab(self, run):
         buffer, ergebnis = self.lauf(BEIDE, post_fehler={"tiktok"})
