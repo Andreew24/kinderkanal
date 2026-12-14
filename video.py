@@ -1,6 +1,7 @@
 import base64, datetime, difflib, functools, json, os, re, subprocess, sys, time, urllib.request
 from multiprocessing import Pool
 import animation
+from zeichnungen import STORY_DINGE
 
 THEMEN = ["Tiere", "Weltraum", "Wie funktioniert das?", "Zahlen und Zählen",
           "Länder der Welt", "Mein Körper", "Farben und Natur"]
@@ -31,7 +32,10 @@ def skript(tag):
             'steht er an erster Stelle. "benni_sagt" enthält wörtlich nur die Worte, die Benni selbst in dieser Szene '
             'spricht (ohne "sagt Benni"), sonst ist es leer. Bleibe mehrere Szenen am selben Ort, wenn die Handlung dort spielt. '
             '"ort" ist genau eines von: ' + ", ".join(animation.ORTE) + '. Der Ort muss zum Text passen. '
-            '"figuren": 1 bis 3, die erste ist die Hauptfigur der Szene (immer dasselbe Emoji für dieselbe Figur). '
+            '"figuren": 1 bis 3, die erste ist die Hauptfigur der Szene. Alles ist gezeichnet: Erlaubt sind NUR diese '
+            'Kürzel, als Tiere: ' + ", ".join(f"{k} {v}" for k, v in animation.FIGUREN.items()) + '; als Dinge: '
+            + ", ".join(f"{k} {v}" for k, v in STORY_DINGE.items()) + '. Die Ente ist gelb, der Fisch blau, der Hase grau, der Fuchs orange. Die Geschichte darf nur von diesen Tieren und '
+            'sichtbaren Dingen erzählen, denn anderes kann nicht gezeigt werden. "denkbild" auch nur daraus. '
             '"aktion" ist genau eine von: ' + ", ".join(animation.AKTIONEN) + ' und muss zeigen, was passiert. '
             '"anzahl" ist 1, nur wenn im Text etwas gezählt wird die genannte Zahl (höchstens 10). '
             '"effekt" ist genau einer von: ' + ", ".join(animation.EFFEKTE) + '. '

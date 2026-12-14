@@ -2,14 +2,14 @@
 import array, math, random, subprocess
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
-from biber import biber
+from zeichnungen import TIERE, FIGUREN, DINGE, MASS, tier, ding
 
 FPS = 30
 BENNI = "🦫"  # wird als bewegliche Figur gezeichnet
 ORTE = ["wiese", "wald", "fluss", "unterwasser", "nacht", "morgen", "weltraum", "zimmer", "hoehle",
         "strand", "schnee", "stadt"]
-AKTIONEN = ["stehen", "laufen", "kommen", "huepfen", "schwimmen", "fliegen", "schlafen", "winken",
-            "fallen", "tauchen", "schuetteln", "wachsen", "drehen"]
+AKTIONEN = ["stehen", "laufen", "huepfen", "schwimmen", "fliegen", "schlafen", "winken", "fallen",
+            "tauchen", "schuetteln"]
 EFFEKTE = ["keine", "funkeln", "herzen", "sterne", "noten", "tropfen", "platsch", "denkblase"]
 
 
@@ -20,10 +20,13 @@ def schriftdatei(name):
 
 @lru_cache(maxsize=600)
 def emoji(z, g):
-    e = Image.new("RGBA", (160, 160))
-    ImageDraw.Draw(e).text((80, 80), z, font=ImageFont.truetype(schriftdatei("Noto Color Emoji"), 109),
-                           anchor="mm", embedded_color=True)
-    return e.crop((8, 8, 152, 152)).resize((g, g), Image.BICUBIC)
+    """Selbst gezeichnetes Bild zum Kuerzel z (Kantenlaenge g)."""
+    if z in TIERE or z == BENNI:
+        puppe = tier(z, g, 0.5)
+        bild = Image.new("RGBA", (g, g))
+        bild.paste(puppe, (0, (g - puppe.height) // 2))
+        return bild
+    return ding(z).resize((g, g), Image.LANCZOS)
 
 
 def setze(bild, z, x, y, g, winkel=0, spiegel=False, sx=1.0, sy=1.0):
@@ -214,68 +217,63 @@ def plaetze(n, b, h, benni=False):
 
 
 def figur(bild, z, aktion, x, y, g, t, zeit, dauer, k, mund=0.0, neu=False):
+    """Ruhige Bewegungen: weich anfahren, kein staendiges Wenden, kein Drehen."""
     b, h = bild.size
-    atmen = 0.03 * math.sin(zeit * 5 + k * 2)
-    winkel, sx, sy, spiegel = 2.5 * math.sin(zeit * 2.6 + k), 1 - atmen, 1 + atmen, False
-    laeuft = False
-    if neu and aktion not in ("laufen", "kommen", "fallen", "wachsen", "tauchen"):
-        g *= 0.3 + 0.7 * sanft(t / 0.4)
-    if aktion in ("laufen", "kommen"):
-        start = -g if aktion == "laufen" else b + g
-        w = sanft(t / min(dauer * 0.6, 3.0))
-        x, spiegel = start + (x - start) * w, aktion == "laufen"
-        laeuft = w < 1
-        if laeuft:
-            y -= abs(math.sin(t * 9)) * 45
-            winkel = 7 * math.sin(t * 9)
+    atmen = 0.012 * math.sin(zeit * 2.4 + k * 2)
+    winkel, sx, sy, hoch, art = 0.0, 1 - atmen, 1 + atmen, 0.0, "stehen"
+    links = k > 0  # die anderen schauen zur Hauptfigur
+    if neu and aktion not in ("laufen", "fallen"):
+        g *= 0.6 + 0.4 * sanft(t / 0.6)
+    if aktion == "laufen":
+        start = -g if k == 0 else b + g
+        w = sanft(t / min(dauer * 0.8, 3.5))
+        x = start + (x - start) * w
+        if w < 0.98:
+            art, y = "laufen", y - abs(math.sin(zeit * math.tau * 0.9)) * 14
     elif aktion == "huepfen":
-        hoch = math.sin((zeit * 1.5 + k * 0.4) % 1 * math.pi)
-        y -= 200 * hoch
-        sx, sy = 1.12 - 0.12 * hoch, 0.9 + 0.12 * hoch
+        q = (zeit * 0.8 + k * 0.4) % 1.5  # Sprung, kurze Pause, naechster Sprung
+        hoch = math.sin(q * math.pi) if q < 1 else 0.0
+        art, y = "huepfen", y - 150 * hoch
+        winkel = 6 * math.cos(q * math.pi) if q < 1 else 0.0
     elif aktion == "schwimmen":
-        x += 170 * math.sin(zeit * 0.9 + k)
-        y += 30 * math.sin(zeit * 3.5)
-        winkel, spiegel = 9 * math.sin(zeit * 5), math.cos(zeit * 0.9 + k) > 0
+        art = "schwimmen"
+        x += 60 * math.sin(zeit * 0.5 + k)
+        y += 14 * math.sin(zeit * 1.8 + k)
+        winkel = 2.5 * math.sin(zeit * 1.8 + k + 1)
     elif aktion == "fliegen":
-        x += 220 * math.sin(zeit * 1.1 + k)
-        y += -190 + 80 * math.sin(zeit * 2.3)
-        winkel, spiegel = 8 * math.sin(zeit * 4), math.cos(zeit * 1.1 + k) > 0
+        art = "fliegen"
+        x += 90 * math.sin(zeit * 0.6 + k)
+        y += -170 + 30 * math.sin(zeit * 1.6)
     elif aktion == "schlafen":
-        winkel, sy = -16, 1 + 0.045 * math.sin(zeit * 2.5)
+        art, winkel, sy = "schlafen", -6 if not links else 6, 1 + 0.025 * math.sin(zeit * 1.6)
+    elif aktion == "winken":
+        art = "winken"
     elif aktion == "fallen":
-        q = min(1.0, max(0.0, (t - 0.3 - k * 0.35) / 0.7))
+        q = min(1.0, max(0.0, (t - 0.3 - k * 0.35) / 0.9))
         y = -g + (y + g) * q * q
-        winkel = 200 * (1 - q)
     elif aktion == "tauchen":
-        q = sanft((t - 1.0) / 1.2)
-        x += -300 + 600 * q
-        y += -120 - (260 if b > h else 90) * math.sin(q * math.pi) + 200 * q
-        winkel, spiegel = 45 - 90 * q if 0 < q < 1 else winkel, True
-    elif aktion == "schuetteln" and t % 2 < 1.1:
-        winkel = 11 * math.sin(t * 22)
-    elif aktion == "wachsen":
-        g *= 0.25 + 0.75 * sanft(t / min(dauer * 0.7, 3.0))
-    elif aktion == "drehen":
-        winkel = (t * 120) % 360
-    if z == BENNI:
-        art = ("schwimmen" if aktion in ("schwimmen", "tauchen") else "laufen" if laeuft
-               else aktion if aktion in ("winken", "schlafen") else "stehen")
-        puppe = biber(max(40, int(g * 1.6) // 4 * 4), zeit, art, mund)
-        if not spiegel and (aktion in ("schwimmen", "fliegen") or laeuft):
+        q = sanft((t - 0.8) / 1.8)
+        art = "schwimmen"
+        x += -220 + 220 * q
+        y += -200 * (1 - q) - 100 * math.sin(q * math.pi)
+        winkel = -22 * math.sin(q * math.pi)
+    elif aktion == "schuetteln" and t % 2.4 < 1.0:
+        winkel = 4 * math.sin(t * 16)
+    if z == BENNI or z in TIERE:
+        mass, fuss = MASS[z]
+        puppe = tier(z, max(40, int(g * 1.6 * mass) // 4 * 4), zeit + k * 0.7, art, mund if z == BENNI else 0.0, hoch)
+        if links:
             puppe = puppe.transpose(Image.FLIP_LEFT_RIGHT)
-        if art == "schwimmen":
-            winkel *= 0.4
         if winkel:
             puppe = puppe.rotate(winkel, Image.BILINEAR, expand=True)
-        bild.paste(puppe, (int(x - puppe.width / 2), int(y + g * 0.1 - puppe.height / 2)), puppe)
+        oben = y + g * 0.48 - fuss * puppe.height  # Fuesse auf dem Boden
+        bild.paste(puppe, (int(x - puppe.width / 2), int(oben)), puppe)
     else:
-        setze(bild, z, x, y, g, winkel, spiegel, sx, sy)
-    if aktion == "winken" and z != BENNI:
-        setze(bild, "👋", x + g * 0.48, y - g * 0.34, g * 0.36, 25 * math.sin(t * 9))
+        setze(bild, z, x, y, g, winkel, False, sx, sy)
     if aktion == "schlafen":
         for n in range(3):
-            q = (t * 0.6 + n / 3) % 1
-            setze(bild, "💤", x + g * 0.35 + 150 * q, y - g * 0.3 - 240 * q, 70 + 80 * q)
+            q = (t * 0.35 + n / 3) % 1
+            setze(bild, "💤", x + g * 0.35 + 150 * q, y - g * 0.3 - 240 * q, 60 + 60 * q)
     return x, y
 
 
@@ -367,20 +365,21 @@ def vorbereiten(szene):
     figuren = []
     for f in (szene.get("figuren") or [])[:3]:
         z = str(f.get("emoji") or "").strip()
-        if z and emoji(z, 64).getbbox():
+        z = "🐇" if z == "🐰" else z
+        if z == BENNI or z in TIERE or z in DINGE:
             try:
                 anzahl = max(1, min(10, int(f.get("anzahl") or 1)))
             except (TypeError, ValueError):
                 anzahl = 1
             aktion = f.get("aktion") if f.get("aktion") in AKTIONEN else "stehen"
-            if z == BENNI and aktion in ("drehen", "wachsen", "fliegen", "fallen"):
+            if (z == BENNI or z in TIERE) and aktion in ("fallen", "fliegen") and z != "🦆":
                 aktion = "huepfen"
             figuren.append((z, aktion, anzahl))
     effekt = szene.get("effekt") if szene.get("effekt") in EFFEKTE else "keine"
     if ort == "unterwasser" and effekt in ("tropfen", "platsch"):
         effekt = "keine"
     denk = str(szene.get("denkbild") or "").strip()
-    return ort, figuren or [("⭐", "drehen", 1)], effekt, denk if denk and emoji(denk, 64).getbbox() else ""
+    return ort, figuren or [(BENNI, "stehen", 1)], effekt, denk if denk in DINGE or denk in TIERE else ""
 
 
 def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
@@ -416,7 +415,7 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
         for k, ((z, a, _), (x, y, g)) in enumerate(zip(figuren, plaetze(len(figuren), b, h, benni))):
             if ort == "unterwasser" and a in ("stehen", "laufen"):
                 a = "schwimmen"
-            if z in bekannt and a in ("laufen", "kommen", "fallen", "wachsen"):
+            if z in bekannt and a in ("laufen", "fallen"):
                 a = "stehen"  # war schon da, kommt nicht noch einmal herein
             if schwimmt and k and h > b:
                 y = h * 0.8  # hochkant: die anderen schwimmen weiter vorn
