@@ -46,50 +46,81 @@ def schwimmfuss(d, gelenk, winkel, spreizung, farbe):
         d.ellipse((z[0] - 11, z[1] - 11, z[0] + 11, z[1] + 11), fill=RAND)
 
 
-def bein_hinten(d, t, art, x, versatz, farbe, fussfarbe):
-    huefte = (x, 500)
-    w = t * math.tau * 1.3 + versatz
+def weich(u):
+    u = max(0.0, min(1.0, u))
+    return u * u * (3 - 2 * u)
+
+
+def schritt(phase):
+    """Ein Schritt: erst bleibt der Fuss am Boden und schiebt, dann schwingt er angehoben nach vorn.
+    Gibt (Winkel, Hub) zurueck."""
+    p = (phase / math.tau) % 1
+    if p < 0.6:
+        return -30 + 60 * p / 0.6, 0.0
+    u = (p - 0.6) / 0.4
+    return 30 - 60 * weich(u), 34 * math.sin(math.pi * u)
+
+
+def bodenlaenge(hoehe, winkel, hub=0.0):
+    """Beinlaenge, mit der der Fuss genau am Boden bleibt."""
+    return hoehe / math.cos(math.radians(winkel)) - hub
+
+
+def paddeln(t, versatz, tempo=0.9):
+    """Kraeftiger Zug nach hinten, langsames Zurueckholen."""
+    w = t * math.tau * tempo + versatz
+    return w + 0.55 * math.sin(w)
+
+
+def bein_hinten(d, t, art, x, versatz, farbe, fussfarbe, gang=0.0, stark=1.0, dy=0.0):
+    huefte = (x, 500 + dy)
     if art == "schwimmen":
-        winkel = 52 + 42 * math.sin(w)
+        w = paddeln(t, versatz)
+        winkel = 52 + 38 * math.sin(w)
         fuss = glied(d, huefte, winkel, 110, 62, farbe)
-        schwimmfuss(d, fuss, winkel + 12 + 30 * math.cos(w), max(0.0, math.cos(w)), fussfarbe)
-    else:
-        winkel = 26 * math.sin(w) if art == "laufen" else 0
-        hub = max(0.0, math.cos(w)) * 40 if art == "laufen" else 0
-        fuss = glied(d, huefte, winkel, 130 - hub, 70, farbe)
-        oval(d, (fuss[0] + 42, fuss[1] + 14), 72, 27, fussfarbe)
+        schwimmfuss(d, fuss, winkel + 12 + 24 * math.cos(w), max(0.0, math.cos(w)), fussfarbe)
+        return
+    winkel, hub = schritt(gang + versatz) if art == "laufen" else (0.0, 0.0)
+    winkel, hub = winkel * stark, hub * stark
+    fuss = glied(d, huefte, winkel, bodenlaenge(130 - dy, winkel, hub), 70, farbe)
+    oval(d, (fuss[0] + 42, fuss[1] + 14), 72, 27, fussfarbe)
 
 
-def pfote(d, t, art, x, versatz, farbe):
-    w = t * math.tau * 1.3 + versatz
+def pfote(d, t, art, x, versatz, farbe, gang=0.0, stark=1.0, dy=0.0):
+    laenge = 125 - dy
     if art == "schwimmen":
-        winkel = -25 + 30 * math.sin(w)
+        winkel = -25 + 22 * math.sin(paddeln(t, versatz))
     elif art == "laufen":
-        winkel = 24 * math.sin(w)
+        winkel, hub = schritt(gang + versatz)
+        winkel *= 0.8 * stark
+        laenge = bodenlaenge(laenge, winkel, hub * stark)
     elif art == "winken" and versatz == 0:
-        winkel = -125 + 28 * math.sin(t * 9)
+        winkel = -8 + stark * (-112 + 20 * math.sin(t * 7))  # Arm hebt sich weich
     else:
-        winkel = -8 + 4 * math.sin(t * 2 + versatz)
-    fuss = glied(d, (x, 505), winkel, 125, 50, farbe)
+        winkel = -8 + 2 * math.sin(t * 1.6 + versatz)
+    fuss = glied(d, (x, 505 + dy), winkel, laenge, 50, farbe)
     oval(d, (fuss[0] + 8, fuss[1] + 6), 36, 28, HAUT)
 
 
-def biber(breite, t, art="stehen", mund=0.0):
+def biber(breite, t, art="stehen", mund=0.0, gang=0.0, stark=1.0):
     """Bild von Benni (RGBA), breite in Pixel. mund 0..1 = wie weit offen."""
     bild = Image.new("RGBA", (CW, CH))
     d = ImageDraw.Draw(bild)
-    atmen = math.sin(t * 4.5)
-    w = t * math.tau * 1.3
+    atmen = math.sin(t * 2.4)
+    w = paddeln(t, 0)
+    dy = -8 * stark * abs(math.sin(gang)) if art == "laufen" else 0.0  # Koerper wippt beim Gehen
 
     # hintere (ferne) Beine
-    bein_hinten(d, t, art, 420, math.pi, DUNKEL, HAUT_HINTEN)
-    pfote(d, t, art, 670, math.pi, DUNKEL)
+    bein_hinten(d, t, art, 420, math.pi, DUNKEL, HAUT_HINTEN, gang, stark, dy)
+    pfote(d, t, art, 670, 0.3 if art == "laufen" else math.pi, DUNKEL, gang, stark, dy)
 
     # Kelle (Schwanz) schlaegt auf und ab
-    ansatz = (320, 460)
-    schlag = 17 * math.sin(w) if art == "schwimmen" else 7 * math.sin(t * 2.2)
-    if art != "schwimmen" and t % 4 > 3.3:
-        schlag = 22 * abs(math.sin((t % 4 - 3.3) * 9))
+    ansatz = (320, 460 + dy)
+    schlag = 13 * math.sin(w - 1.1) if art == "schwimmen" else 4 * math.sin(t * 1.3)
+    if art == "laufen":
+        schlag = 6 * stark * math.sin(gang - 0.9)  # Schwanz schwingt dem Schritt nach
+    if art == "stehen" and t % 6 > 5.2:
+        schlag = 14 * math.sin((t % 6 - 5.2) / 0.8 * math.pi)
     oval(d, drehe([(-150, 0)], ansatz, schlag)[0], 172, 70, KELLE, schlag)
     for k in range(-3, 4):
         x0 = -150 + k * 40
@@ -97,14 +128,15 @@ def biber(breite, t, art="stehen", mund=0.0):
             d.line(drehe([(x0 - schraeg, -44), (x0 + schraeg, 44)], ansatz, schlag), fill=(120, 86, 70), width=5)
 
     # Koerper und Bauch
-    oval(d, (505, 440), 235, 150 + 5 * atmen, FELL, -6)
-    oval(d, (545, 488), 160, 84 + 4 * atmen, HELL, -8, None)
+    oval(d, (505, 440 + dy), 235, 150 + 3 * atmen, FELL, -6)
+    oval(d, (545, 488 + dy), 160, 84 + 2 * atmen, HELL, -8, None)
 
     # vordere Beine
-    bein_hinten(d, t, art, 400, 0, FELL, HAUT)
+    bein_hinten(d, t, art, 400, 0, FELL, HAUT, gang, stark, dy)
 
     # Kopf nickt leicht
-    kx, ky = 740, 300 + 6 * math.sin(t * 3)
+    kx = 740 + 5 * math.sin(t * 0.7)  # schaut ein wenig umher
+    ky = 300 + 4 * math.sin(t * 2.4 - 0.6) + dy * 0.6
     oval(d, (kx - 78, ky - 122), 44, 46, FELL)
     oval(d, (kx - 78, ky - 120), 23, 25, HELL, rand=None)
     oval(d, (kx, ky), 158, 142, FELL)
@@ -132,5 +164,5 @@ def biber(breite, t, art="stehen", mund=0.0):
     for dy, neigung in [(36, -18), (56, 4), (76, 24)]:
         d.line([(kx + 140, ky + dy), (kx + 232, ky + dy + neigung)], fill=(90, 60, 45), width=4)
 
-    pfote(d, t, art, 650, 0, FELL)
+    pfote(d, t, art, 650, math.pi + 0.3 if art == "laufen" else 0, FELL, gang, stark, dy)
     return bild.resize((breite, breite * CH // CW), Image.LANCZOS, reducing_gap=2.0)

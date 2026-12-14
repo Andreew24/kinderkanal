@@ -1,5 +1,6 @@
-import base64, datetime, difflib, functools, json, os, re, subprocess, sys, time, urllib.request
+import base64, datetime, difflib, functools, io, json, os, re, subprocess, sys, time, urllib.request
 from multiprocessing import Pool
+from PIL import Image, ImageDraw
 import animation
 from zeichnungen import STORY_DINGE
 
@@ -10,12 +11,14 @@ def post(url, daten, kopf):
     with urllib.request.urlopen(r, timeout=600) as a:
         return json.load(a)
 
-def gemini(auftrag):
+def gemini(auftrag, bilder=()):
     modell = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
     for versuch in range(5):
         try:
             a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
-                     {"contents": [{"parts": [{"text": auftrag}]}],
+                     {"contents": [{"parts": [{"text": auftrag}] + [
+                         {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}}
+                         for b in bilder]}],
                       "generationConfig": {"responseMimeType": "application/json"}},
                      {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             return json.loads(a["candidates"][0]["content"]["parts"][0]["text"])
@@ -23,37 +26,95 @@ def gemini(auftrag):
             print("Gemini:", e); time.sleep(30)
     sys.exit("Gemini nicht erreichbar")
 
-def skript(tag):
-    alt = open("verlauf.txt", encoding="utf-8").read() if os.path.exists("verlauf.txt") else ""
+def formvorgabe():
     form = ('Antworte als JSON: {"thema": str, "titel": str (max 90 Zeichen), "short_ab": int, "szenen": [{"text": str, '
-            '"ort": str, "figuren": [{"emoji": str, "aktion": str, "anzahl": int}], "effekt": str, "denkbild": str, '
+            '"ort": str, "figuren": [{"emoji": str, "aktion": str, "anzahl": int, "auf": str}], "effekt": str, "denkbild": str, '
             '"benni_sagt": str}]}. '
             'Die Hauptfigur jeder Geschichte ist Benni, ein Biber-Kind, mit dem Emoji 🦫. Kommt Benni in einer Szene vor, '
             'steht er an erster Stelle. "benni_sagt" enthält wörtlich nur die Worte, die Benni selbst in dieser Szene '
             'spricht (ohne "sagt Benni"), sonst ist es leer. Bleibe mehrere Szenen am selben Ort, wenn die Handlung dort spielt. '
             '"ort" ist genau eines von: ' + ", ".join(animation.ORTE) + '. Der Ort muss zum Text passen. '
+            '"fluss" heißt: alle Figuren sind IM Wasser. "ufer" heißt: alle stehen an Land neben dem Fluss. Wechsle '
+            'zwischen beiden nur, wenn der Text sagt, dass jemand hinein- oder herausgeht. '
             '"figuren": 1 bis 3, die erste ist die Hauptfigur der Szene. Alles ist gezeichnet: Erlaubt sind NUR diese '
             'Kürzel, als Tiere: ' + ", ".join(f"{k} {v}" for k, v in animation.FIGUREN.items()) + '; als Dinge: '
             + ", ".join(f"{k} {v}" for k, v in STORY_DINGE.items()) + '. Die Ente ist gelb, der Fisch blau, der Hase grau, der Fuchs orange. Die Geschichte darf nur von diesen Tieren und '
             'sichtbaren Dingen erzählen, denn anderes kann nicht gezeigt werden. "denkbild" auch nur daraus. '
             '"aktion" ist genau eine von: ' + ", ".join(animation.AKTIONEN) + ' und muss zeigen, was passiert. '
+            'Alles, was der Text sagt, muss im Bild zu sehen sein. Sitzt oder steht jemand laut Text auf einem Stein, '
+            'Ast oder im Bett, steht in seinem "auf" das Kürzel 🪨, 🪵 oder 🛏️, sonst ist "auf" leer. '
+            'Sagt der Text "taucht", hat diese Figur die aktion "tauchen" (nur bei fluss oder unterwasser). '
+            'Der Text darf keine Handlung beschreiben, die keine aktion zeigen kann (zum Beispiel essen, tragen, '
+            'geben, klettern, bauen). '
             '"anzahl" ist 1, nur wenn im Text etwas gezählt wird die genannte Zahl (höchstens 10). '
             '"effekt" ist genau einer von: ' + ", ".join(animation.EFFEKTE) + '. '
             '"denkbild" ist nur bei effekt denkblase ein Emoji, sonst leer. '
             "Die Emojis zeigen genau das, was gesagt wird. Nutze abwechslungsreiche Bewegungen und Effekte. "
             "Nenne bei Tieren und Dingen keine Farbe, die das Emoji nicht zeigt. "
             '"short_ab" ist der Index (ab 0) der Szene, ab der etwa 10 Szenen auch allein verständlich und spannend sind.')
+    return form
+
+def skript(tag):
+    form = formvorgabe()
+    alt = open("verlauf.txt", encoding="utf-8").read() if os.path.exists("verlauf.txt") else ""
     s = gemini(f"Schreibe eine deutsche Geschichte zum Lernen für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
                "Benni, das neugierige Biber-Kind, erlebt ein kleines Abenteuer und lernt dabei etwas. "
                "Rund 5 Minuten: genau 42 bis 45 Szenen, je ein bis zwei kurze, einfache Sätze (zusammen max 18 Wörter). "
                "Klarer Anfang, ein kleines Problem, Mitmach-Fragen an die Kinder, gutes Ende. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
     p = gemini("Prüfe diese Kindergeschichte streng auf falsche Fakten, unpassende Inhalte, Logikfehler und unpassende "
-               f"Emojis, Orte und Bewegungen. Korrigiere alle Fehler, behalte die Länge. {form}\n{json.dumps(s, ensure_ascii=False)}")
+               f"Emojis, Orte und Bewegungen. Gehe jede Szene einzeln durch: Jedes genannte Tier, Ding und jede Handlung muss im Bild vorkommen, sonst ändere den Text passend zum Bild. Korrigiere alle Fehler, behalte die Länge. {form}\n{json.dumps(s, ensure_ascii=False)}")
     assert 30 <= len(p["szenen"]) <= 60, "Geschichte hat falsche Länge"
     return p
 
 GEHOERT = {}  # je Szene die erkannten Woerter mit Zeiten
+
+def kontrollbogen(szenen, nummern):
+    """Je Szene eine Zeile mit drei Standbildern (Anfang, Mitte, Ende)."""
+    bogen = Image.new("RGB", (1152, 216 * len(nummern)))
+    lagen = dict(zip(range(len(szenen)), animation.lagen(szenen, range(len(szenen)), lambda i: 6.0)))
+    for zeile, i in enumerate(nummern):
+        for spalte, t in enumerate((1.2, 2.6, 5.0)):
+            bild = animation.bild_bei(szenen[i], t, 6.0, 1920, 1080, lagen[i]).resize((384, 216))
+            bogen.paste(bild, (384 * spalte, 216 * zeile))
+        d = ImageDraw.Draw(bogen)
+        d.rectangle((0, 216 * zeile, 46, 216 * zeile + 22), fill="black")
+        d.text((6, 216 * zeile + 5), f"Nr {i}", fill="white")
+        d.line((0, 216 * zeile, 1152, 216 * zeile), fill="red", width=4)
+    puffer = io.BytesIO()
+    bogen.save(puffer, "JPEG", quality=85)
+    return puffer.getvalue()
+
+def bildpruefung(s):
+    """Die KI sieht sich vor dem Vertonen jede Szene an und bessert aus, was nicht zum Satz passt."""
+    szenen = s["szenen"]
+    offen = list(range(len(szenen)))
+    for runde in range(3):
+        boegen = [kontrollbogen(szenen, offen[k:k + 8]) for k in range(0, len(offen), 8)]
+        liste = json.dumps({i: szenen[i] for i in offen}, ensure_ascii=False)
+        try:
+            antwort = gemini(
+                "Du kontrollierst ein Kindervideo. Jede Bildzeile zeigt eine Szene (Nr) zu drei Zeitpunkten, oben steht "
+                "der Satz, den das Kind HÖRT. Kinder können nicht lesen: Alles Gesagte muss zu sehen sein (wer, wie viele, "
+                "wo, worauf, welche Handlung, welche Farbe). Sei streng und prüfe jede Zeile einzeln. Melde nur Szenen, "
+                'die nicht passen, als JSON: {"fehler": [{"nr": int, "problem": str, "szene": {vollständige korrigierte '
+                'Szene}}]}. Kann das Bild etwas nicht zeigen, ändere den Satz so, dass er beschreibt, was zu sehen ist; '
+                "die Geschichte muss dabei logisch bleiben. Für die Felder der Szene gilt diese Vorgabe: "
+                f"{formvorgabe()}\nSzenen:\n{liste}", boegen)
+        except SystemExit:
+            print("::warning::Bildkontrolle nicht möglich, Geschichte bleibt wie sie ist", flush=True)
+            return
+        offen = []
+        for f in antwort.get("fehler") or []:
+            nr, neu = f.get("nr"), f.get("szene")
+            if isinstance(nr, int) and 0 <= nr < len(szenen) and isinstance(neu, dict) and neu.get("text") \
+                    and isinstance(neu.get("figuren"), list) and neu != szenen[nr]:
+                print(f"BILDKONTROLLE {nr + 1}: {f.get('problem')} -> {neu['text']}", flush=True)
+                szenen[nr] = neu
+                offen.append(nr)
+        print(f"Bildkontrolle Runde {runde + 1}: {len(offen)} Szenen ausgebessert", flush=True)
+        if not offen:
+            return
 
 def sprechen(saetze, start):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
@@ -150,8 +211,25 @@ def redefenster(szene, i):
         return None
     return wort_von[treffer[0].b].start, wort_von[treffer[-1].b + treffer[-1].size - 1].end
 
+def stichwort(i):
+    """Wann wird getaucht oder gesprungen gesagt? Sekunden im Szenenvideo oder None."""
+    for w in GEHOERT.get(i) or []:
+        if norm(w.word).startswith(("tauch", "spring", "h\u00fcpf", "flitz", "saus")):
+            return w.start + 0.2
+    return None
+
+ZAHLWOERTER = ["eins", "zwei", "drei", "vier", "f\u00fcnf", "sechs", "sieben", "acht", "neun", "zehn"]
+
+def zahlzeiten(i):
+    """Wann wird der Reihe nach eins, zwei, drei ... gesagt?"""
+    zeiten = []
+    for w in GEHOERT.get(i) or []:
+        if len(zeiten) < 10 and norm(w.word) in (ZAHLWOERTER[len(zeiten)], str(len(zeiten) + 1)):
+            zeiten.append(w.start + 0.2)
+    return zeiten
+
 def rendern(szenen, wahl, quer, name):
-    auftraege = [(szenen[i], i, quer, f"{name}{i}.mp4", lage, redefenster(szenen[i], i))
+    auftraege = [(szenen[i], i, quer, f"{name}{i}.mp4", {**lage, "wann": stichwort(i), "zahlzeiten": zahlzeiten(i)}, redefenster(szenen[i], i))
                  for i, lage in zip(wahl, animation.lagen(szenen, wahl))]
     with Pool() as pool:
         dauern = pool.map(animation.szene_rendern, auftraege, 1)
@@ -159,6 +237,7 @@ def rendern(szenen, wahl, quer, name):
     return sum(dauern)
 
 def video(s):
+    bildpruefung(s)
     szenen = s["szenen"]
     for start in range(0, len(szenen), 15):
         sprechen([sz["text"] for sz in szenen[start:start + 15]], start)

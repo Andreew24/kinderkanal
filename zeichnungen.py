@@ -2,7 +2,7 @@
 import math
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFilter
-from biber import CW, CH, RAND, biber, drehe, oval, glied, schwimmfuss
+from biber import CW, CH, RAND, biber, drehe, oval, glied, schwimmfuss, schritt, bodenlaenge, paddeln
 
 W = (255, 255, 255)
 
@@ -28,16 +28,25 @@ def mundoval(d, x, y, breit, mund):
 
 # ---------- Tiere (alle schauen nach rechts) ----------
 
-def ente(d, t, art, mund, hoch):
+def ente(d, t, art, mund, hoch, gang=0.0, stark=1.0):
     gelb, dunkel, orange = (255, 212, 60), (232, 180, 35), (245, 140, 30)
-    w = t * math.tau * 0.9
     for x, v in ((470, math.pi), (580, 0)):
-        winkel = 30 * math.sin(w + v) if art in ("schwimmen", "laufen") else 0
-        fuss = glied(d, (x, 560), winkel, 85, 28, orange)
-        schwimmfuss(d, fuss, winkel - 62, 0.4 + 0.3 * math.sin(w + v), orange)
+        winkel, laenge, offen = 0.0, 85, 0.5
+        if art == "schwimmen":
+            w = paddeln(t, v, 0.8)
+            winkel, offen = 28 * math.sin(w), max(0.0, math.cos(w))
+        elif art == "laufen":
+            winkel, hub = schritt(gang + v)
+            winkel *= stark
+            laenge = bodenlaenge(85, winkel, hub * stark)
+        fuss = glied(d, (x, 560), winkel, laenge, 28, orange)
+        schwimmfuss(d, fuss, winkel - 62, offen, orange)
     vieleck(d, [(300, 420), (170, 320 + 12 * math.sin(t * 3)), (260, 500)], gelb)
     oval(d, (480, 470), 240, 160, gelb)
-    fluegel = (38 if art in ("winken", "fliegen", "huepfen") else 7) * math.sin(t * (8 if art != "stehen" else 2.5))
+    if art in ("winken", "fliegen", "huepfen"):
+        fluegel = -12 * stark + 26 * stark * math.sin(t * 7)
+    else:
+        fluegel = 3 * math.sin(t * 1.8)
     oval(d, drehe([(-120, 20)], (540, 430), fluegel)[0], 135, 72, dunkel, fluegel)
     kx, ky = 690, 270 + 8 * math.sin(t * 2.6)
     oval(d, (kx, ky), 140, 132, gelb)
@@ -47,7 +56,7 @@ def ente(d, t, art, mund, hoch):
     oval(d, (kx + 40, ky + 45), 26, 17, (255, 160, 130), rand=None)
 
 
-def frosch(d, t, art, mund, hoch):
+def frosch(d, t, art, mund, hoch, gang=0.0, stark=1.0):
     gruen, dunkel, hell = (105, 190, 70), (70, 150, 50), (205, 235, 140)
     for x, farbe, v in ((390, dunkel, 1), (450, gruen, 0)):
         oben = 80 - 60 * hoch  # beim Sprung strecken sich die Hinterbeine
@@ -67,26 +76,26 @@ def frosch(d, t, art, mund, hoch):
         d.arc((kx - 40, ky - 50, kx + 150, ky + 60), 25, 140, fill=RAND, width=10)
     for x in (kx - 45, kx + 135):
         oval(d, (x, ky + 20), 28, 18, (245, 150, 130), rand=None)
-    arm = -110 + 25 * math.sin(t * 8) if art == "winken" else -18
+    arm = -18 + stark * (-92 + 20 * math.sin(t * 7)) if art == "winken" else -18 - 45 * hoch
     hand = glied(d, (640, 500), arm, 140, 40, gruen)
     schwimmfuss(d, hand, arm - 20, 0.6, gruen)
 
 
-def fisch(d, t, art, mund, hoch):
+def fisch(d, t, art, mund, hoch, gang=0.0, stark=1.0):
     blau, dunkel, hell = (70, 160, 225), (45, 120, 190), (160, 215, 250)
-    schlag = math.sin(t * 5)
+    schlag = math.sin(t * 3.6)
     vieleck(d, [(300, 420), (130 + 30 * abs(schlag), 280 + 35 * schlag), (200, 420), (130 + 30 * abs(schlag), 560 + 35 * schlag)], dunkel)
     vieleck(d, [(430, 300), (560, 180), (640, 290)], dunkel)
     oval(d, (550, 420), 290, 175, blau)
     oval(d, (590, 485), 190, 80, hell, 0, None)
     for k in range(3):
         d.arc((360 + k * 80, 350, 450 + k * 80, 480), -60, 60, fill=dunkel, width=9)
-    oval(d, drehe([(-70, 0)], (560, 450), 18 * math.sin(t * 6))[0], 85, 42, dunkel, 18 * math.sin(t * 6))
+    oval(d, drehe([(-70, 0)], (560, 450), 14 * math.sin(t * 3.6 - 1.2))[0], 85, 42, dunkel, 14 * math.sin(t * 3.6 - 1.2))
     auge(d, 710, 365, 48, t)
     mundoval(d, 790, 450, 60, mund)
 
 
-def hase(d, t, art, mund, hoch):
+def hase(d, t, art, mund, hoch, gang=0.0, stark=1.0):
     fell, dunkel, hell = (205, 190, 180), (172, 155, 145), (245, 238, 232)
     for x, farbe in ((430, dunkel), (470, fell)):
         fuss = glied(d, (x, 520), 25 + 40 * hoch, 110, 70, farbe)
@@ -107,28 +116,30 @@ def hase(d, t, art, mund, hoch):
     mundoval(d, kx + 90, ky + 68, 55, mund)
     for dy in (38, 58):
         d.line([(kx + 110, ky + dy), (kx + 225, ky + dy - 6)], fill=(110, 95, 90), width=4)
-    hand = glied(d, (640, 500), -115 + 25 * math.sin(t * 9) if art == "winken" else -10, 130, 48, fell)
+    arm = -10 + stark * (-105 + 20 * math.sin(t * 7)) if art == "winken" else -10 - 40 * hoch
+    if art == "laufen":
+        arm = -10 + 24 * stark * math.sin(gang)
+    hand = glied(d, (640, 500), arm, 130, 48, fell)
     oval(d, (hand[0] + 8, hand[1] + 6), 34, 27, hell)
 
 
-def fuchs(d, t, art, mund, hoch):
+def fuchs(d, t, art, mund, hoch, gang=0.0, stark=1.0):
     fell, dunkel, hell, socke = (235, 115, 35), (195, 90, 25), (255, 245, 230), (90, 50, 35)
-    w = t * math.tau * 0.9
-
     def bein(x, v, farbe):
-        winkel = 24 * math.sin(w + v) if art == "laufen" else 0
-        fuss = glied(d, (x, 510), winkel, 150, 55, farbe)
+        winkel, hub = schritt(gang + v) if art == "laufen" else (0.0, 0.0)
+        winkel *= stark * 0.85
+        fuss = glied(d, (x, 510), winkel, bodenlaenge(150, winkel, hub * stark), 55, farbe)
         oval(d, (fuss[0] + 18, fuss[1] + 10), 46, 24, socke)
 
     bein(430, math.pi, dunkel)
-    bein(640, 0, dunkel)
+    bein(640, 0.3, dunkel)
     sw = 30 + 9 * math.sin(t * 2.6)
     oval(d, drehe([(-160, 0)], (340, 450), sw)[0], 190, 92, fell, sw)
     oval(d, drehe([(-290, 0)], (340, 450), sw)[0], 72, 56, hell, sw)
     oval(d, (500, 445), 225, 135, fell, -6)
     oval(d, (545, 495), 150, 72, hell, -8, None)
     bein(395, 0, fell)
-    bein(605, math.pi, fell)
+    bein(605, math.pi + 0.3, fell)
     kx, ky = 720, 300 + 6 * math.sin(t * 3)
     for dx in (-95, 25):
         vieleck(d, [(kx + dx - 45, ky - 75), (kx + dx - 10, ky - 235), (kx + dx + 75, ky - 100)], fell)
@@ -146,11 +157,11 @@ TIERE = {"🦆": ente, "🐸": frosch, "🐟": fisch, "🐇": hase, "🦊": fuch
 FIGUREN = {"🦫": "Biber Benni", "🦆": "Ente", "🐸": "Frosch", "🐟": "Fisch", "🐇": "Hase", "🦊": "Fuchs"}
 
 
-def tier(z, breite, t, art="stehen", mund=0.0, hoch=0.0):
+def tier(z, breite, t, art="stehen", mund=0.0, hoch=0.0, gang=0.0, stark=1.0):
     if z == "🦫":
-        return biber(breite, t, art, mund)
+        return biber(breite, t, art, mund, gang, stark)
     bild = Image.new("RGBA", (CW, CH))
-    TIERE[z](ImageDraw.Draw(bild), t, art, mund, hoch)
+    TIERE[z](ImageDraw.Draw(bild), t, art, mund, hoch, gang, stark)
     return bild.resize((breite, breite * CH // CW), Image.LANCZOS, reducing_gap=2.0)
 
 
