@@ -7,7 +7,7 @@ name: Tägliches Lernvideo
 #   4. Poster     postet nur, was der Prüfer freigegeben hat, zur Uhrzeit aus posten.yml.
 on:
   schedule:
-    - cron: "17 8 * * *"   # Video wird jeden Morgen um 08:17 Uhr erstellt und geprüft
+    - cron: "37 9 * * *"   # Video wird jeden Morgen um 09:37 Uhr erstellt und geprüft (nach dem Zurücksetzen der Gratis-Grenzen von Gemini um 09:00 Uhr)
       timezone: "Europe/Berlin"
   workflow_dispatch:
     inputs:
