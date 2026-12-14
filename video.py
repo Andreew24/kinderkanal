@@ -298,9 +298,10 @@ def beitraege(s, kanaele, basis):
         posts.append(("youtube", "video.mp4", {**youtube, "title": yt_titel(s["titel"]), "type": "regularVideo"}))
         posts.append(("youtube", "short.mp4", {**youtube, "title": yt_titel(s["titel"], 90) + " #Shorts",
                                                "type": "short"}))
-    if "tiktok" in kanaele:
-        posts.append(("tiktok", "short.mp4", {"isAiGenerated": True, "isBrandedContent": False,
-                                              "isBrandOrganic": False}))
+    if "tiktok" in kanaele:  # beides: langes Video und Short
+        for datei in ("video.mp4", "short.mp4"):
+            posts.append(("tiktok", datei, {"isAiGenerated": True, "isBrandedContent": False,
+                                            "isBrandOrganic": False}))
     return [{"channelId": kanaele[dienst], "text": text, "schedulingType": "automatic", "mode": "shareNow",
              "aiAssisted": True, "assets": [{"video": {"url": basis + datei}}], "metadata": {dienst: meta}}
             for dienst, datei, meta in posts]
