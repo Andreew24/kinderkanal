@@ -1,14 +1,9 @@
 import base64, datetime, difflib, functools, json, os, re, subprocess, sys, time, urllib.request
-from PIL import Image, ImageDraw, ImageFont
+from multiprocessing import Pool
+import animation
 
 THEMEN = ["Tiere", "Weltraum", "Wie funktioniert das?", "Zahlen und Zählen",
           "Länder der Welt", "Mein Körper", "Farben und Natur"]
-FARBEN = ["#1b6ca8", "#1d1b4c", "#a8561b", "#6b2d8f", "#1b7a5a", "#a83250", "#3d7a1b"]
-W, H = 1080, 1920
-HINTERGRUND = {"himmelblau": "#4aa8e0", "blau": "#1f5fbf", "dunkelblau": "#14204a", "gruen": "#3d8b37",
-               "gelb": "#e0a800", "orange": "#d9701e", "rot": "#c0392b", "rosa": "#d9668a",
-               "lila": "#6b3fa0", "braun": "#7a4f2a", "grau": "#6c7a89"}
-
 def post(url, daten, kopf):
     r = urllib.request.Request(url, json.dumps(daten).encode(), {"Content-Type": "application/json", **kopf})
     with urllib.request.urlopen(r, timeout=600) as a:
@@ -29,83 +24,32 @@ def gemini(auftrag):
 
 def skript(tag):
     alt = open("verlauf.txt", encoding="utf-8").read() if os.path.exists("verlauf.txt") else ""
-    form = ('Antworte als JSON: {"thema": str, "titel": str (max 90 Zeichen), "short_ab": int, '
-            '"szenen": [{"text": str, "emojis": [str], "farbe": str}]}. '
-            '"farbe" ist die Hintergrundfarbe, eine von: ' + ", ".join(HINTERGRUND) + '. '
-            "Nennt eine Szene eine Farbe oder einen Ort (Himmel, Wiese, Nacht), muss farbe genau dazu passen. "
-            "emojis: 1 bis 3 Stück, das erste ist die Hauptfigur der Szene, alle zeigen genau das, was gesagt wird. "
+    form = ('Antworte als JSON: {"thema": str, "titel": str (max 90 Zeichen), "short_ab": int, "szenen": [{"text": str, '
+            '"ort": str, "figuren": [{"emoji": str, "aktion": str, "anzahl": int}], "effekt": str, "denkbild": str, '
+            '"benni_sagt": str}]}. '
+            'Die Hauptfigur jeder Geschichte ist Benni, ein Biber-Kind, mit dem Emoji 🦫. Kommt Benni in einer Szene vor, '
+            'steht er an erster Stelle. "benni_sagt" enthält wörtlich nur die Worte, die Benni selbst in dieser Szene '
+            'spricht (ohne "sagt Benni"), sonst ist es leer. Bleibe mehrere Szenen am selben Ort, wenn die Handlung dort spielt. '
+            '"ort" ist genau eines von: ' + ", ".join(animation.ORTE) + '. Der Ort muss zum Text passen. '
+            '"figuren": 1 bis 3, die erste ist die Hauptfigur der Szene (immer dasselbe Emoji für dieselbe Figur). '
+            '"aktion" ist genau eine von: ' + ", ".join(animation.AKTIONEN) + ' und muss zeigen, was passiert. '
+            '"anzahl" ist 1, nur wenn im Text etwas gezählt wird die genannte Zahl (höchstens 10). '
+            '"effekt" ist genau einer von: ' + ", ".join(animation.EFFEKTE) + '. '
+            '"denkbild" ist nur bei effekt denkblase ein Emoji, sonst leer. '
+            "Die Emojis zeigen genau das, was gesagt wird. Nutze abwechslungsreiche Bewegungen und Effekte. "
             "Nenne bei Tieren und Dingen keine Farbe, die das Emoji nicht zeigt. "
             '"short_ab" ist der Index (ab 0) der Szene, ab der etwa 10 Szenen auch allein verständlich und spannend sind.')
     s = gemini(f"Schreibe eine deutsche Geschichte zum Lernen für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
-               "Eine liebenswerte Hauptfigur (Tier oder Kind) erlebt ein kleines Abenteuer und lernt dabei etwas. "
+               "Benni, das neugierige Biber-Kind, erlebt ein kleines Abenteuer und lernt dabei etwas. "
                "Rund 5 Minuten: genau 42 bis 45 Szenen, je ein bis zwei kurze, einfache Sätze (zusammen max 18 Wörter). "
                "Klarer Anfang, ein kleines Problem, Mitmach-Fragen an die Kinder, gutes Ende. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
     p = gemini("Prüfe diese Kindergeschichte streng auf falsche Fakten, unpassende Inhalte, Logikfehler und unpassende "
-               f"Emojis. Korrigiere alle Fehler, behalte die Länge. {form}\n{json.dumps(s, ensure_ascii=False)}")
+               f"Emojis, Orte und Bewegungen. Korrigiere alle Fehler, behalte die Länge. {form}\n{json.dumps(s, ensure_ascii=False)}")
     assert 30 <= len(p["szenen"]) <= 60, "Geschichte hat falsche Länge"
     return p
 
-def schrift(groesse):
-    f = subprocess.check_output(["fc-match", "-f", "%{file}", "Comic Neue:bold"]).decode()
-    return ImageFont.truetype(f, groesse)
-
-def figur(emoji, groesse, datei):
-    e = Image.new("RGBA", (160, 160))
-    f = subprocess.check_output(["fc-match", "-f", "%{file}", "Noto Color Emoji"]).decode()
-    ImageDraw.Draw(e).text((80, 80), emoji, font=ImageFont.truetype(f, 109), anchor="mm", embedded_color=True)
-    kreis = Image.new("RGBA", (groesse, groesse))
-    ImageDraw.Draw(kreis).ellipse((0, 0, groesse - 1, groesse - 1), fill=(255, 255, 255, 235))
-    m = groesse * 7 // 10
-    kreis.alpha_composite(e.crop((8, 8, 152, 152)).resize((m, m), Image.LANCZOS), ((groesse - m) // 2,) * 2)
-    kreis.save(datei)
-
-def anordnung(n, quer):
-    """Je Figur: (Durchmesser, x, y)."""
-    if quer:
-        d = [620, 560, 500][n - 1]
-        luecke = (1920 - n * d) // (n + 1)
-        return [(d, luecke + k * (d + luecke), 700 - d // 2) for k in range(n)]
-    if n == 1:
-        return [(760, 160, 700)]
-    if n == 2:
-        return [(680, 200, 620), (440, 320, 1360)]
-    return [(680, 200, 620), (420, 80, 1370), (420, 580, 1370)]
-
-def szene_rendern(szene, farbe, i, quer, ziel):
-    b, h = (1920, 1080) if quer else (1080, 1920)
-    bg = Image.new("RGB", (b, h), HINTERGRUND.get(szene.get("farbe"), farbe))
-    d = ImageDraw.Draw(bg)
-    f, zeilen = schrift(64 if quer else 80), [""]
-    for wort in szene["text"].split():
-        probe = (zeilen[-1] + " " + wort).strip()
-        if d.textlength(probe, font=f) > b - 160:
-            zeilen.append(wort)
-        else:
-            zeilen[-1] = probe
-    y, abstand = (90, 82) if quer else (200, 105)
-    for n, z in enumerate(zeilen):
-        d.text((b / 2, y + n * abstand), z, font=f, fill="white", anchor="mm", stroke_width=6, stroke_fill="black")
-    bg.save("bg.png")
-    dauer = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                           "-of", "csv=p=0", f"ton{i}.wav"])) + 0.5
-    emojis = (szene.get("emojis") or ["⭐"])[:3]
-    args = ["-loop", "1", "-framerate", "30", "-i", "bg.png"]
-    filt, vorher = [], "0"
-    for k, (e, (g, x, y)) in enumerate(zip(emojis, anordnung(len(emojis), quer))):
-        figur(e, g, f"em{k}.png")
-        args += ["-loop", "1", "-framerate", "30", "-i", f"em{k}.png"]
-        seite = -1 if k % 2 else 1
-        # von der Seite hereinfliegen, danach sanft huepfen
-        filt.append(f"[{vorher}][{k + 1}]overlay=x='{x}+{seite * b}*pow(max(0,1-t/0.6),2)':"
-                    f"y='{y}+28*sin(3*t+{k * 2})'[v{k}]")
-        vorher = f"v{k}"
-    filt.append(f"[{vorher}]format=yuv420p[v]")
-    filt.append(f"[{len(emojis) + 1}]adelay=200:all=1,apad[a]")
-    ffmpeg(*args, "-i", f"ton{i}.wav", "-filter_complex", ";".join(filt), "-map", "[v]", "-map", "[a]",
-           "-t", f"{dauer:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-ar", "44100",
-           "-ac", "2", ziel)
-    return dauer
+GEHOERT = {}  # je Szene die erkannten Woerter mit Zeiten
 
 def sprechen(saetze, start):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
@@ -175,7 +119,8 @@ def schneiden(saetze, start):
     fehler = 0
     for i, satz in enumerate(saetze):
         ffmpeg("-i", "alles.wav", "-ss", f"{grenzen[i]:.3f}", "-to", f"{grenzen[i + 1]:.3f}", f"ton{start + i}.wav")
-        gehoert = "".join(w.word for w in hoeren(f"ton{start + i}.wav")).strip()
+        GEHOERT[start + i] = hoeren(f"ton{start + i}.wav")
+        gehoert = "".join(w.word for w in GEHOERT[start + i]).strip()
         treffer = difflib.SequenceMatcher(None, norm(satz), norm(gehoert), autojunk=False).ratio()
         print(f"PRUEFUNG {start + i + 1}: {treffer:.0%} | Bild: {satz} | Ton: {gehoert}", flush=True)
         fehler += treffer < 0.7
@@ -188,24 +133,42 @@ def zusammenfuegen(teile, ziel):
     open("liste.txt", "w").write("\n".join(f"file '{t}'" for t in teile))
     ffmpeg("-f", "concat", "-safe", "0", "-i", "liste.txt", "-c", "copy", ziel)
 
-def video(s, tag):
+def redefenster(szene, i):
+    """Wann spricht Benni selbst? (Beginn, Ende) in Sekunden oder None."""
+    rede = str(szene.get("benni_sagt") or "")
+    if not norm(rede) or not GEHOERT.get(i):
+        return None
+    ist = "".join(norm(w.word) for w in GEHOERT[i])
+    wort_von = [w for w in GEHOERT[i] for _ in norm(w.word)]
+    treffer = [b for b in difflib.SequenceMatcher(None, norm(rede), ist, autojunk=False).get_matching_blocks()
+               if b.size >= 3]
+    if not treffer:
+        return None
+    return wort_von[treffer[0].b].start, wort_von[treffer[-1].b + treffer[-1].size - 1].end
+
+def rendern(szenen, wahl, quer, name):
+    auftraege = [(szenen[i], i, quer, f"{name}{i}.mp4", lage, redefenster(szenen[i], i))
+                 for i, lage in zip(wahl, animation.lagen(szenen, wahl))]
+    with Pool() as pool:
+        dauern = pool.map(animation.szene_rendern, auftraege, 1)
+    zusammenfuegen([f"{name}{i}.mp4" for i in wahl], "video.mp4" if quer else "short.mp4")
+    return sum(dauern)
+
+def video(s):
     szenen = s["szenen"]
     for start in range(0, len(szenen), 15):
         sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
-    dauern = []
-    for i, szene in enumerate(szenen):
-        dauern.append(szene_rendern(szene, FARBEN[tag], i, True, f"lang{i}.mp4"))
-    zusammenfuegen([f"lang{i}.mp4" for i in range(len(szenen))], "video.mp4")
+    lang = rendern(szenen, list(range(len(szenen))), True, "lang")
     # Short: hochkant, ab der von Gemini gewaehlten Stelle, rund eine Minute
     ab = max(0, min(int(s.get("short_ab", 0)), len(szenen) - 10))
-    teile, summe = [], 0
+    wahl, summe = [], 0
     for i in range(ab, len(szenen)):
-        summe += szene_rendern(szenen[i], FARBEN[tag], i, False, f"kurz{i}.mp4")
-        teile.append(f"kurz{i}.mp4")
+        wahl.append(i)
+        summe += animation.dauer_von(i)
         if summe >= 58:
             break
-    zusammenfuegen(teile, "short.mp4")
-    print(f"Lang: {sum(dauern):.0f} s, Short: {summe:.0f} s")
+    kurz = rendern(szenen, wahl, False, "kurz")
+    print(f"Lang: {lang:.0f} s, Short: {kurz:.0f} s")
 
 def buffer(frage, variablen=None):
     a = post("https://api.buffer.com", {"query": frage, "variables": variablen or {}},
@@ -254,7 +217,7 @@ if __name__ == "__main__":
     tag = datetime.date.today().weekday()
     s = skript(tag)
     print(json.dumps(s, ensure_ascii=False, indent=1))
-    video(s, tag)
+    video(s)
     if os.environ.get("NUR_TEST") != "true" and os.environ.get("BUFFER_API_KEY"):
         hochladen(s)
         open("verlauf.txt", "a", encoding="utf-8").write(s["thema"] + "\n")
