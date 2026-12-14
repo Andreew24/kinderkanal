@@ -3,7 +3,8 @@ name: Tägliches Lernvideo
 #   1. Ideen      denkt sich Thema und Geschichte aus
 #   2. Ersteller  zeichnet, animiert, vertont und schneidet das Video
 #   3. Prüfer     sieht NUR das fertige Video und den gesprochenen Text und prüft, ob Bild und Satz zusammenpassen.
-#                 Findet er Fehler, geht es zurück an den Ersteller (höchstens 2 Mal).
+#                 Findet er Fehler, geht es mit Begründung zurück an den Ersteller (höchstens 2 Mal).
+#                 Geht es dann noch nicht durch, startet nach 20 Minuten ein ganz neuer Versuch (höchstens 3 am Tag).
 #   4. Poster     postet nur, was der Prüfer freigegeben hat, zur Uhrzeit aus posten.yml.
 on:
   schedule:
@@ -15,8 +16,13 @@ on:
         description: "Nur Video erstellen und prüfen, nicht für den Poster bereitlegen"
         type: boolean
         default: true
+      versuch:
+        description: "Wievielter Versuch heute (zählt automatisch hoch)"
+        type: string
+        default: "1"
 permissions:
   contents: write
+  actions: write   # um bei Ablehnung einen neuen Versuch zu starten
 concurrency: lernvideo
 jobs:
   ideen:
@@ -221,3 +227,20 @@ jobs:
           name: zum-posten
           path: zum-posten
           retention-days: 2
+
+  neuer_versuch:
+    name: "Nicht freigegeben: neuer Versuch"
+    needs: [ideen, erstellen, pruefen_1, nachbessern_2, pruefen_2, nachbessern_3, pruefen_3]
+    if: >-
+      always() && !cancelled() && inputs.nur_test != true &&
+      needs.pruefen_1.outputs.ok != 'true' && needs.pruefen_2.outputs.ok != 'true' && needs.pruefen_3.outputs.ok != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSUCH: ${{ inputs.versuch || '1' }}
+        run: |
+          [[ "$VERSUCH" =~ ^[0-9]+$ ]] || { echo "::error::Versuch muss eine Nummer sein."; exit 1; }
+          if [ "$VERSUCH" -ge 3 ]; then echo "::error::3 Versuche ohne Freigabe. Heute wird nichts gepostet. Gründe stehen bei den Prüfern."; exit 1; fi
+          sleep 1200   # falls Google gerade überlastet ist
+          gh workflow run taeglich.yml -R "${{ github.repository }}" -f nur_test=false -f versuch=$((VERSUCH + 1))

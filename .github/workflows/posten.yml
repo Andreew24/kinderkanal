@@ -1,12 +1,12 @@
 name: Posten
 # Arbeiter 4: Der Poster. Er postet das Video, das der Prüfer heute freigegeben hat.
 #
-# UHRZEIT ÄNDERN: Nur die Zeile mit "cron" anpassen. "0 16 * * *" heißt jeden Tag um 16:00 Uhr Berliner Zeit.
-#   Beispiele: "30 15 * * *" = 15:30 Uhr, "0 17 * * 6,0" = Samstag und Sonntag um 17:00 Uhr.
+# UHRZEIT ÄNDERN: Nur die Zeile mit "cron" anpassen. "0 16-21 * * *" heißt: um 16:00 Uhr Berliner Zeit, und falls
+#   das Video erst später freigegeben wird, zur nächsten vollen Stunde bis 21:00. Jedes Video nur einmal.
 # Hinweis: GitHub startet geplante Abläufe manchmal ein paar Minuten später.
 on:
   schedule:
-    - cron: "0 16 * * *"
+    - cron: "0 16-21 * * *"
       timezone: "Europe/Berlin"
   workflow_dispatch:
     inputs:
