@@ -1,7 +1,7 @@
 name: Tägliches Lernvideo
 on:
   schedule:
-    - cron: "17 7 * * *"
+    - cron: "17 7,14 * * *"   # 08:17 und 15:17 Uhr (Winter), im Sommer eine Stunde später
   workflow_dispatch:
     inputs:
       nur_test:
@@ -10,12 +10,13 @@ on:
         default: true
 permissions:
   contents: write
+concurrency: lernvideo
 jobs:
   video:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-color-emoji fonts-comic-neue && pip install edge-tts pillow
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-color-emoji fonts-comic-neue && pip install edge-tts pillow faster-whisper
       - run: python video.py
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
