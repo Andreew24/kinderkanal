@@ -1,13 +1,13 @@
 name: Aufpasser
 # Schaut jeden Tag nach, ob alles geklappt hat. Kostenlos, ruft Gemini nie selbst auf.
 #   12:00 Uhr  Nachholen: Ist am Morgen kein Video fertig geworden, startet er den täglichen Ablauf einmal neu.
-#   17:15 Uhr  Bericht:   Wurde heute nicht gepostet, öffnet er ein GitHub-Issue (kommt als Mail und in der GitHub-App).
+#   21:30 Uhr  Bericht:   Wurde heute nicht gepostet, öffnet er ein GitHub-Issue (kommt als Mail und in der GitHub-App).
 #              Läuft es wieder, schließt er das Issue von selbst.
 on:
   schedule:
     - cron: "0 12 * * *"
       timezone: "Europe/Berlin"
-    - cron: "15 17 * * *"
+    - cron: "30 21 * * *"
       timezone: "Europe/Berlin"
   workflow_dispatch:
     inputs:
