@@ -35,12 +35,12 @@ def skript(tag):
             "Nennt der Satz eine Farbe oder einen Ort (Himmel, Wiese, Nacht), muss farbe genau dazu passen. "
             "Das Emoji muss genau das zeigen, was der Satz nennt. Verwende nur Dinge, für die es ein passendes Emoji gibt.")
     s = gemini(f"Schreibe ein deutsches Lernvideo für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
-               "Etwa 60 Sekunden: 10 bis 12 Szenen, je ein kurzer, einfacher Satz (max 12 Wörter), "
+               "Etwa 60 Sekunden: genau 13 bis 14 Szenen, je ein kurzer, einfacher Satz (max 12 Wörter), "
                "genau ein passendes Emoji je Szene. Freundliche Begrüßung, ein Mitmach-Quiz, Verabschiedung. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
     p = gemini("Prüfe dieses Kinder-Lernvideo streng auf falsche Fakten, unpassende Inhalte und unpassende "
                f"Emojis. Korrigiere alle Fehler. {form}\n{json.dumps(s, ensure_ascii=False)}")
-    assert 8 <= len(p["szenen"]) <= 14, "Skript hat falsche Länge"
+    assert 10 <= len(p["szenen"]) <= 18, "Skript hat falsche Länge"
     return p
 
 def schrift(groesse):
@@ -168,23 +168,32 @@ def hochladen(s):
     name = "video-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     subprocess.run(["gh", "release", "create", name, "video.mp4", "--title", name, "--notes", s["thema"]], check=True)
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{name}/video.mp4"
-    kanal = None
+    kanaele = {}
     for o in buffer("query { account { organizations { id } } }")["account"]["organizations"]:
         for k in buffer("query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service } }",
                         {"o": o["id"]})["channels"]:
-            if k["service"] == "youtube":
-                kanal = k["id"]
-    if not kanal:
-        sys.exit("Kein YouTube-Kanal in Buffer verbunden")
-    r = buffer("""mutation($i: CreatePostInput!) { createPost(input: $i) {
-                  __typename ... on MutationError { message } } }""",
-               {"i": {"channelId": kanal, "text": s["titel"] + " #Shorts #Lernen",
-                      "schedulingType": "automatic", "mode": "shareNow",
-                      "assets": [{"video": {"url": url}}],
-                      "metadata": {"youtube": {"title": s["titel"][:100], "categoryId": "27", "type": "short",
-                                               "madeForKids": True, "isAiGenerated": True, "privacy": "public"}}}})
-    if r["createPost"]["__typename"] != "PostActionSuccess":
-        sys.exit(f"Upload fehlgeschlagen: {r}")
+            if k["service"] in ("youtube", "tiktok"):
+                kanaele[k["service"]] = k["id"]
+    if not kanaele:
+        sys.exit("Weder YouTube noch TikTok in Buffer verbunden")
+    extra = {"youtube": {"title": s["titel"][:100], "categoryId": "27", "type": "short",
+                         "madeForKids": True, "isAiGenerated": True, "privacy": "public"},
+             "tiktok": {"isAiGenerated": True}}
+    fehler = []
+    for dienst, kanal in kanaele.items():
+        r = buffer("""mutation($i: CreatePostInput!) { createPost(input: $i) {
+                      __typename ... on MutationError { message } } }""",
+                   {"i": {"channelId": kanal, "text": s["titel"] + " #Lernen #Kinder",
+                          "schedulingType": "automatic", "mode": "shareNow",
+                          "assets": [{"video": {"url": url}}],
+                          "metadata": {dienst: extra[dienst]}}})["createPost"]
+        print(dienst, r, flush=True)
+        if r["__typename"] != "PostActionSuccess":
+            fehler.append(f"{dienst}: {r}")
+    if len(fehler) == len(kanaele):
+        sys.exit(f"Upload fehlgeschlagen: {fehler}")
+    if fehler:
+        print("::warning::Nur teilweise hochgeladen:", fehler)
 
 if __name__ == "__main__":
     tag = datetime.date.today().weekday()
