@@ -75,7 +75,7 @@ def nachbessern(s, befund):
     maengel = [m for m in befund.get("maengel") or [] if isinstance(m.get("nr"), int) and 0 <= m["nr"] < len(szenen)]
     if not maengel:
         sys.exit("Der Pruefer hat nicht freigegeben, aber keine behebbaren Maengel genannt")
-    bild = {}
+    bild, antwort = {}, None
     for m in maengel:
         if m.get("art") != "ton":
             bild.setdefault(m["nr"], []).append(m["problem"])
@@ -95,8 +95,17 @@ def nachbessern(s, befund):
                 f"Gemeldete Szenen:\n{json.dumps(auftrag, ensure_ascii=False)}")
         except SystemExit:
             sys.exit("Nachbessern nicht moeglich (Gemini nicht erreichbar)")
-        for e in antwort.get("szenen") or []:
-            nr, neu = e.get("nr"), e.get("szene")
+        eintraege = antwort.get("szenen") if isinstance(antwort, dict) else antwort
+        if isinstance(eintraege, dict):  # {"3": {...}} statt Liste
+            eintraege = [{"nr": k, "szene": v} for k, v in eintraege.items()]
+        for e in eintraege or []:
+            if not isinstance(e, dict):
+                continue
+            nr, neu = e.get("nr"), e.get("szene") or {k: v for k, v in e.items() if k != "nr"}
+            try:
+                nr = int(nr)
+            except (TypeError, ValueError):
+                continue
             if nr in bild and isinstance(neu, dict) and neu.get("text") and isinstance(neu.get("figuren"), list):
                 if neu["text"] != szenen[nr]["text"]:
                     neu_ton.add(nr)
@@ -104,6 +113,7 @@ def nachbessern(s, befund):
                 szenen[nr] = neu
                 geaendert.add(nr)
     if not geaendert:
+        print("Antwort von Gemini:", json.dumps(antwort, ensure_ascii=False)[:3000], flush=True)
         sys.exit("Nichts nachgebessert")
     if neu_ton:
         neu_sprechen(s, sorted(neu_ton))
