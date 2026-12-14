@@ -261,7 +261,7 @@ def wasserplaetze(figuren, stellen, b, h):
             hoehe = g * 1.6 * mass * 8 / 11
             y = linie - 0.48 * g + (fuss - SICHTBAR[z]) * hoehe
         elif z == "🐟":
-            y = linie + g * 0.35  # der Fisch bleibt unter der Oberflaeche
+            y = linie + g * 0.2  # der Fisch bleibt unter der Oberflaeche
         else:
             y = linie - g * 0.3   # Dinge treiben auf dem Wasser
         neu.append((x, y, g))
@@ -484,7 +484,9 @@ def blende(bild, t, dauer, auf=True, zu=True):
 SITZE = {"🪨": (1.3, 0.5, 0.3), "🪵": (1.3, 0.42, 0.52), "🛏️": (1.5, 0.65, 0.36)}
 SITZWORT = {"🪨": r"(auf|von) \w+ (\w+ )?stein", "🪵": r"(auf|von) \w+ (\w+ )?(ast|baumstamm)",
             "🛏️": r"\b(im|in \w+|auf \w+) (\w+ )?bett"}
-NAMEN = {BENNI: r"benni|biber", "🦆": r"ente", "🐸": r"frosch", "🐟": r"fisch", "🐇": r"hase", "🦊": r"fuchs"}
+NAMEN = {BENNI: r"benni|biber", "🦆": r"ente", "🐸": r"frosch", "🐟": r"fisch", "🐇": r"hase", "🦊": r"fuchs",
+         "🐦": r"vogel|vögel", "🦋": r"schmetterling", "🐝": r"biene", "🦉": r"eule", "🐿️": r"eichhörnchen",
+         "🦔": r"igel", "🐭": r"maus", "🐻": r"\bbär", "🐌": r"schnecke"}
 TAUCHT = r"\btauch(t|en)\b"
 WEG = r"(spring|h\u00fcpf)\w*[^.!?]*\b(weit|herunter|hinunter|runter|davon|weg|los)\b|\b(weit|herunter|hinunter|runter|davon|weg)\w*[^.!?]*(spring|h\u00fcpf)"
 
@@ -640,7 +642,11 @@ def bild_bei(szene, t, dauer, b, h, lage, mund=0.0):
         quer = b > h
         erste = [(m.start(), z) for z, _, _ in figuren if z in NAMEN
                  for m in [re.search(NAMEN[z], szene.get("text", "").lower())] if m]
-        ziel = min(erste)[1] if erste and effekt in ("tropfen", "platsch") else figuren[0][0]
+        ziel = figuren[0][0]
+        if effekt in ("tropfen", "platsch"):  # Wasser spritzt bei dem, der sich schuettelt oder taucht
+            wer = [f["emoji"] for f in szene.get("figuren", [])  # im Original, denn im Fluss wird daraus "schwimmen"
+                   if f.get("aktion") in ("schuetteln", "tauchen")]
+            ziel = wer[-1] if wer and wer[-1] in [z for z, _, _ in figuren] else (min(erste)[1] if erste else ziel)
         flitzer = genannt(flitzt.string[:flitzt.end()], figuren) if flitzt else None
         for k, ((z, a, _), (x, y, g)) in enumerate(zip(figuren, stellen)):
             if z == flitzer and ort not in ("fluss",):

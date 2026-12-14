@@ -62,9 +62,10 @@ def skript(tag):
                "Benni, das neugierige Biber-Kind, erlebt ein kleines Abenteuer und lernt dabei etwas. "
                "Rund 5 Minuten: genau 42 bis 45 Szenen, je ein bis zwei kurze, einfache Sätze (zusammen max 18 Wörter). "
                "Klarer Anfang, ein kleines Problem, Mitmach-Fragen an die Kinder, gutes Ende. "
+               f"Erzähle wie in einem Bilderbuch, nicht wie eine Bildbeschreibung: Fange NICHT jeden Satz mit 'Benni' an, wiederhole nie 'Benni steht am Ufer' oder 'steht da', nenne den Ort nur, wenn er wechselt. Wechsle die Satzanfänge, nutze 'er', Ausrufe, Fragen und wörtliche Rede. Sage nur, was Neues passiert. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
     p = gemini("Prüfe diese Kindergeschichte streng auf falsche Fakten, unpassende Inhalte, Logikfehler und unpassende "
-               f"Emojis, Orte und Bewegungen. Gehe jede Szene einzeln durch: Jedes genannte Tier, Ding und jede Handlung muss im Bild vorkommen, sonst ändere den Text passend zum Bild. Korrigiere alle Fehler, behalte die Länge. {form}\n{json.dumps(s, ensure_ascii=False)}")
+               f"Emojis, Orte und Bewegungen. Gehe jede Szene einzeln durch: Jedes genannte Tier, Ding und jede Handlung muss im Bild vorkommen, sonst ändere den Text passend zum Bild. Korrigiere alle Fehler, behalte die Länge. Schreibe eintönige Sätze wie 'Benni steht da' in lebendige Erzählsätze um. {form}\n{json.dumps(s, ensure_ascii=False)}")
     assert 30 <= len(p["szenen"]) <= 60, "Geschichte hat falsche Länge"
     return p
 
