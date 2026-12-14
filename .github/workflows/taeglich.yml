@@ -1,41 +1,223 @@
 name: Tägliches Lernvideo
+# Vier unabhängige Arbeiter:
+#   1. Ideen      denkt sich Thema und Geschichte aus
+#   2. Ersteller  zeichnet, animiert, vertont und schneidet das Video
+#   3. Prüfer     sieht NUR das fertige Video und den gesprochenen Text und prüft, ob Bild und Satz zusammenpassen.
+#                 Findet er Fehler, geht es zurück an den Ersteller (höchstens 2 Mal).
+#   4. Poster     postet nur, was der Prüfer freigegeben hat, zur Uhrzeit aus posten.yml.
 on:
   schedule:
-    - cron: "17 7 * * *"   # einmal am Tag, 08:17 Uhr (Winter)
+    - cron: "17 8 * * *"   # Video wird jeden Morgen um 08:17 Uhr erstellt und geprüft
+      timezone: "Europe/Berlin"
   workflow_dispatch:
     inputs:
       nur_test:
-        description: "Nur Video erstellen, nicht hochladen"
+        description: "Nur Video erstellen und prüfen, nicht für den Poster bereitlegen"
         type: boolean
         default: true
 permissions:
   contents: write
 concurrency: lernvideo
 jobs:
-  video:
+  ideen:
+    name: "1. Ideen"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-color-emoji fonts-comic-neue && pip install edge-tts pillow faster-whisper
-      - run: python video.py
+      - run: pip install pillow && python ideen.py
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          NUR_TEST: ${{ inputs.nur_test }}
+          GEMINI_MODEL: gemini-flash-latest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geschichte
+          path: geschichte.json
+
+  erstellen:
+    name: "2. Ersteller"
+    needs: ideen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/einrichten
+      - uses: actions/download-artifact@v4
+        with:
+          name: geschichte
+      - run: python ersteller.py erstellen geschichte.json
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-lite-latest   # eigene Kontrolle und Nachbessern: viele Aufrufe, darum das große Gratis-Kontingent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fertig-1
+          path: fertig
+      - uses: actions/upload-artifact@v4
+        with:
+          name: werkstatt-1
+          path: werkstatt
+          retention-days: 3
+
+  pruefen_1:
+    name: "3. Prüfer (Runde 1)"
+    needs: erstellen
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.pruefer.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/einrichten
+      # Der Prüfer bekommt NUR das fertige Video, den Short und den gesprochenen Text.
+      - uses: actions/download-artifact@v4
+        with:
+          name: fertig-1
+          path: pruefstand
+      - id: pruefer
+        run: python pruefer.py pruefstand
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-latest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: video
-          path: |
-            video.mp4
-            short.mp4
+          name: befund-1
+          path: pruefstand/befund.json
           if-no-files-found: ignore
-      - if: ${{ inputs.nur_test != true }}
-        run: |
-          if [ -f verlauf.txt ]; then
-            git config user.name bot
-            git config user.email bot@users.noreply.github.com
-            git add verlauf.txt
-            git commit -m "Verlauf" && git push
-          fi
+
+  nachbessern_2:
+    name: "2. Ersteller bessert nach (Runde 2)"
+    needs: pruefen_1
+    if: needs.pruefen_1.outputs.ok == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/einrichten
+      - uses: actions/download-artifact@v4
+        with:
+          name: werkstatt-1
+          path: werkstatt
+      - uses: actions/download-artifact@v4
+        with:
+          name: befund-1
+      - run: python ersteller.py nachbessern befund.json
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-lite-latest   # eigene Kontrolle und Nachbessern: viele Aufrufe, darum das große Gratis-Kontingent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fertig-2
+          path: fertig
+      - uses: actions/upload-artifact@v4
+        with:
+          name: werkstatt-2
+          path: werkstatt
+          retention-days: 3
+
+  pruefen_2:
+    name: "3. Prüfer (Runde 2)"
+    needs: nachbessern_2
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.pruefer.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/einrichten
+      # Der Prüfer bekommt NUR das fertige Video, den Short und den gesprochenen Text.
+      - uses: actions/download-artifact@v4
+        with:
+          name: fertig-2
+          path: pruefstand
+      - id: pruefer
+        run: python pruefer.py pruefstand
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-latest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: befund-2
+          path: pruefstand/befund.json
+          if-no-files-found: ignore
+
+  nachbessern_3:
+    name: "2. Ersteller bessert nach (Runde 3)"
+    needs: pruefen_2
+    if: needs.pruefen_2.outputs.ok == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/einrichten
+      - uses: actions/download-artifact@v4
+        with:
+          name: werkstatt-2
+          path: werkstatt
+      - uses: actions/download-artifact@v4
+        with:
+          name: befund-2
+      - run: python ersteller.py nachbessern befund.json
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-lite-latest   # eigene Kontrolle und Nachbessern: viele Aufrufe, darum das große Gratis-Kontingent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fertig-3
+          path: fertig
+      - uses: actions/upload-artifact@v4
+        with:
+          name: werkstatt-3
+          path: werkstatt
+          retention-days: 3
+
+  pruefen_3:
+    name: "3. Prüfer (Runde 3)"
+    needs: nachbessern_3
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.pruefer.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/einrichten
+      # Der Prüfer bekommt NUR das fertige Video, den Short und den gesprochenen Text.
+      - uses: actions/download-artifact@v4
+        with:
+          name: fertig-3
+          path: pruefstand
+      - id: pruefer
+        run: python pruefer.py pruefstand
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-latest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: befund-3
+          path: pruefstand/befund.json
+          if-no-files-found: ignore
+
+  freigabe:
+    name: "Freigegebenes Video für den Poster bereitlegen"
+    needs: [ideen, pruefen_1, pruefen_2, pruefen_3]
+    if: >-
+      always() && inputs.nur_test != true &&
+      (needs.pruefen_1.outputs.ok == 'true' || needs.pruefen_2.outputs.ok == 'true' || needs.pruefen_3.outputs.ok == 'true')
+    runs-on: ubuntu-latest
+    env:
+      RUNDE: ${{ needs.pruefen_1.outputs.ok == 'true' && '1' || needs.pruefen_2.outputs.ok == 'true' && '2' || '3' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fertig-${{ env.RUNDE }}
+          path: zum-posten
+      - uses: actions/download-artifact@v4
+        with:
+          name: befund-${{ env.RUNDE }}
+          path: zum-posten
+      - uses: actions/download-artifact@v4
+        with:
+          name: geschichte
+          path: zum-posten
+      # Der Poster (posten.yml) holt sich das zur eingestellten Uhrzeit ab.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zum-posten
+          path: zum-posten
+          retention-days: 2

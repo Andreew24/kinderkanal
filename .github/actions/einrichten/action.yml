@@ -1,0 +1,11 @@
+name: Einrichten
+description: Programme für Bild, Ton und Spracherkennung installieren (alles kostenlos)
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-color-emoji fonts-comic-neue && pip install edge-tts pillow faster-whisper
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/huggingface
+        key: spracherkennung-small

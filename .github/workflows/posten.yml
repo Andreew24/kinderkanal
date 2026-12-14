@@ -1,0 +1,52 @@
+name: Posten
+# Arbeiter 4: Der Poster. Er postet das Video, das der Prüfer heute freigegeben hat.
+#
+# UHRZEIT ÄNDERN: Nur die Zeile mit "cron" anpassen. "0 16 * * *" heißt jeden Tag um 16:00 Uhr Berliner Zeit.
+#   Beispiele: "30 15 * * *" = 15:30 Uhr, "0 17 * * 6,0" = Samstag und Sonntag um 17:00 Uhr.
+# Hinweis: GitHub startet geplante Abläufe manchmal ein paar Minuten später.
+on:
+  schedule:
+    - cron: "0 16 * * *"
+      timezone: "Europe/Berlin"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency: posten
+jobs:
+  posten:
+    name: "4. Poster"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: suche
+        name: Freigegebenes Video der letzten 24 Stunden suchen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          a=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=zum-posten&per_page=1" --jq '.artifacts[0] | select(. != null and .expired == false)')
+          if [ -z "$a" ]; then echo "::notice::Heute gibt es kein freigegebenes Video."; exit 0; fi
+          id=$(jq -r .id <<<"$a"); lauf=$(jq -r .workflow_run.id <<<"$a"); zeit=$(jq -r .created_at <<<"$a")
+          if [ $(( $(date +%s) - $(date -d "$zeit" +%s) )) -gt 86400 ]; then echo "::notice::Kein neues freigegebenes Video (letztes von $zeit)."; exit 0; fi
+          if grep -qx "$id" gepostet.txt 2>/dev/null; then echo "::notice::Dieses Video wurde schon gepostet."; exit 0; fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"; echo "lauf=$lauf" >> "$GITHUB_OUTPUT"
+      - if: steps.suche.outputs.id
+        uses: actions/download-artifact@v4
+        with:
+          name: zum-posten
+          path: posten
+          run-id: ${{ steps.suche.outputs.lauf }}
+          github-token: ${{ github.token }}
+      - if: steps.suche.outputs.id
+        run: pip install pillow && python posten.py posten
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.suche.outputs.id
+        run: |
+          echo "${{ steps.suche.outputs.id }}" >> gepostet.txt
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add gepostet.txt
+          [ -f verlauf.txt ] && git add verlauf.txt
+          git diff --cached --quiet || (git commit -m "Gepostet" && git push)
