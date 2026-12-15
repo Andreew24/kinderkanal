@@ -148,6 +148,16 @@ def bildpruefung(s):
         if not offen:
             return
 
+ERSATZSTIMME = os.environ.get("ERSATZSTIMME") or "de-DE-KatjaNeural"
+
+def sprechen_ersatz(saetze, start):
+    """Kostenlose Ersatzstimme (edge-tts), wenn die Gemini-Sprachausgabe fuer heute aufgebraucht ist."""
+    import asyncio, edge_tts
+    print(f"::warning::Gemini-Sprachausgabe leer, nehme Ersatzstimme {ERSATZSTIMME}", flush=True)
+    asyncio.run(edge_tts.Communicate("\n\n".join(saetze), ERSATZSTIMME, rate="-10%").save("alles.mp3"))
+    ffmpeg("-i", "alles.mp3", "-ar", "24000", "-ac", "1", "alles.wav")
+    return schneiden(saetze, start)
+
 def sprechen(saetze, start):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
     text = " <long pause> ".join(saetze)
@@ -173,11 +183,10 @@ def sprechen(saetze, start):
             print(f"Sprache (Versuch {versuch + 1}):", e, flush=True)
             if code in (401, 403):
                 sys.exit("Sprachausgabe: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
-            if tageslimit:  # Warten hilft heute nicht mehr
-                print("::error::" + "Sprachausgabe: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
-                sys.exit("Sprachausgabe: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
+            if tageslimit:  # Warten hilft heute nicht mehr: Ersatzstimme
+                return sprechen_ersatz(saetze, start)
             pause = min(max(warten or 0, pause * 2), 300)
-    sys.exit("Sprachausgabe fehlgeschlagen")
+    return sprechen_ersatz(saetze, start)
 
 def norm(t):
     return "".join(z for z in t.lower() if z.isalnum())

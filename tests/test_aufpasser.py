@@ -172,11 +172,11 @@ class GeminiTest(unittest.TestCase):
             video.gemini("x")
         self.assertEqual(len(urls), 2)
 
-    def test_sprache_tageskontingent_bricht_sofort_ab(self):
+    def test_sprache_tageskontingent_nimmt_sofort_ersatzstimme(self):
         urls = self.antworten(http_fehler(429, "GenerateRequestsPerDayPerProjectPerModel-FreeTier"))
-        with self.assertRaises(SystemExit) as e:
-            video.sprechen(["Hallo"], 0)
-        self.assertIn("Tageskontingent", str(e.exception))
+        with mock.patch.object(video, "sprechen_ersatz", return_value="ersatz") as ersatz:
+            self.assertEqual(video.sprechen(["Hallo"], 0), "ersatz")
+        ersatz.assert_called_once_with(["Hallo"], 0)
         self.assertEqual(len(urls), 1)
 
 

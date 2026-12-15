@@ -258,4 +258,4 @@ jobs:
           else
             echo "Prüfer hat abgelehnt: sofort neuer Versuch mit neuer Geschichte."
           fi
-          gh workflow run taeglich.yml -R "${{ github.repository }}" -f nur_test=false -f versuch=$((VERSUCH + 1))
+          gh workflow run taeglich.yml -R "${{ github.repository }}" --ref "${{ github.ref_name }}" -f nur_test=false -f versuch=$((VERSUCH + 1))
