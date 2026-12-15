@@ -13,8 +13,29 @@ def post(url, daten, kopf):
 
 ERSATZMODELL = os.environ.get("GEMINI_ERSATZMODELL") or "gemini-flash-lite-latest"
 # Weitere kostenlose Modelle, falls die ersten ueberlastet oder leer sind (eigenes Kontingent je Modell).
-# Gibt es eines nicht mehr (404), wird es einfach uebersprungen.
-WEITERE_MODELLE = [m for m in (os.environ.get("GEMINI_WEITERE_MODELLE") or "gemini-2.5-flash,gemini-2.5-flash-lite").split(",") if m]
+# Ohne Vorgabe fragt das Programm Google, welche Flash-Modelle es gerade gibt.
+WEITERE_MODELLE = [m for m in (os.environ.get("GEMINI_WEITERE_MODELLE") or "").split(",") if m]
+
+@functools.lru_cache(maxsize=1)
+def flash_modelle():
+    """Alle Text-Flash-Modelle, die Google gerade anbietet, kleine (lite) zuerst."""
+    if WEITERE_MODELLE:
+        return tuple(WEITERE_MODELLE)
+    try:
+        r = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                                   headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+        with urllib.request.urlopen(r, timeout=60) as a:
+            liste = json.load(a).get("models") or []
+    except Exception as e:
+        print("Gemini-Modellliste:", e, flush=True)
+        return ()
+    namen = [m["name"].split("/")[-1] for m in liste
+             if "generateContent" in (m.get("supportedGenerationMethods") or [])
+             and "flash" in m["name"]
+             and not any(w in m["name"] for w in ("tts", "image", "live", "audio", "embed", "thinking"))]
+    namen.sort(key=lambda n: ("lite" not in n, "preview" in n or "exp" in n, n))
+    print("Gemini-Modelle zum Ausweichen:", ", ".join(namen), flush=True)
+    return tuple(namen)
 
 def gemini_fehler(e):
     """(HTTP-Code, Tageskontingent leer?, empfohlene Wartezeit in s) aus einem Fehler von Gemini."""
@@ -32,9 +53,14 @@ def gemini(auftrag, bilder=()):
     """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten; bei leerem Tageskontingent,
     unbekanntem Modell oder wiederholten Fehlern das naechste kostenlose Modell nehmen."""
     erstes = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-    modelle = list(dict.fromkeys([erstes, ERSATZMODELL, *WEITERE_MODELLE]))
+    modelle = list(dict.fromkeys([erstes, ERSATZMODELL]))
     leer, anderes = 0, 0
-    for modell in modelle:
+    k = 0
+    while k < len(modelle):
+        modell = modelle[k]
+        k += 1
+        if k == 2:  # erst wenn die ersten beiden nicht gehen, nach weiteren Modellen fragen
+            modelle += [m for m in flash_modelle() if m not in modelle]
         pause = 20
         for versuch in range(3):
             try:
@@ -57,7 +83,7 @@ def gemini(auftrag, bilder=()):
                 if versuch < 2:
                     time.sleep(min(max(warten or 0, pause), 300))
                     pause *= 2
-        if modell != modelle[-1]:
+        if k < len(modelle) or k == 1:
             print(f"::warning::Gemini: {modell} geht gerade nicht, nehme das nächste Modell", flush=True)
             time.sleep(5)
     if leer and not anderes:  # alle Modelle leer: heute hilft kein weiterer Versuch

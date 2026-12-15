@@ -129,6 +129,7 @@ ANTWORT = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
 class GeminiTest(unittest.TestCase):
     def setUp(self):
         for p in (mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k", "GEMINI_MODEL": "gemini-flash-latest"}),
+                  mock.patch.object(video, "flash_modelle", lambda: ()),
                   mock.patch.object(video.time, "sleep")):
             self.schlaf = p.start(); self.addCleanup(p.stop)
 
@@ -165,13 +166,15 @@ class GeminiTest(unittest.TestCase):
             video.gemini("x")
         self.assertEqual(len(urls), 1)
 
+    @mock.patch.object(video, "flash_modelle", lambda: ("gemini-9-flash-lite", "gemini-9-flash"))
     def test_naechstes_modell_wenn_ersatz_ueberlastet(self):
         tag = "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
         urls = self.antworten(http_fehler(429, tag), http_fehler(503), http_fehler(503), http_fehler(503),
                               http_fehler(404), ANTWORT)
         self.assertEqual(video.gemini("x"), {"ok": True})
-        self.assertIn("gemini-2.5-flash-lite", urls[5])
+        self.assertIn("gemini-9-flash", urls[5])
 
+    @mock.patch.object(video, "flash_modelle", lambda: ("gemini-9-flash-lite",))
     def test_ueberlastet_ist_nicht_kontingent_leer(self):
         tag = "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
         self.antworten(http_fehler(429, tag), *[http_fehler(503)] * 9)
@@ -179,7 +182,7 @@ class GeminiTest(unittest.TestCase):
             video.gemini("x")
         self.assertIn("nicht erreichbar", str(e.exception))
 
-    @mock.patch.object(video, "WEITERE_MODELLE", [])
+    @mock.patch.object(video, "flash_modelle", lambda: ())
     def test_ersatzmodell_auch_leer_bricht_ab(self):
         tag = "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
         urls = self.antworten(http_fehler(429, tag), http_fehler(429, tag))
