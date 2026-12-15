@@ -12,6 +12,9 @@ def post(url, daten, kopf):
         return json.load(a)
 
 ERSATZMODELL = os.environ.get("GEMINI_ERSATZMODELL") or "gemini-flash-lite-latest"
+# Weitere kostenlose Modelle, falls die ersten ueberlastet oder leer sind (eigenes Kontingent je Modell).
+# Gibt es eines nicht mehr (404), wird es einfach uebersprungen.
+WEITERE_MODELLE = [m for m in (os.environ.get("GEMINI_WEITERE_MODELLE") or "gemini-2.5-flash,gemini-2.5-flash-lite").split(",") if m]
 
 def gemini_fehler(e):
     """(HTTP-Code, Tageskontingent leer?, empfohlene Wartezeit in s) aus einem Fehler von Gemini."""
@@ -26,34 +29,40 @@ def gemini_fehler(e):
         return e.code, False, None
 
 def gemini(auftrag, bilder=()):
-    """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten, bei leerem Tageskontingent,
-    unbekanntem Modell oder wiederholten Fehlern auf das kleinere Modell mit dem groesseren Gratis-Kontingent ausweichen."""
-    modell = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-    pause = 20
-    for versuch in range(6):
-        try:
-            a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
-                     {"contents": [{"parts": [{"text": auftrag}] + [
-                         {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}}
-                         for b in bilder]}],
-                      "generationConfig": {"responseMimeType": "application/json"}},
-                     {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-            return json.loads(a["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception as e:
-            code, tageslimit, warten = gemini_fehler(e)
-            print(f"Gemini ({modell}, Versuch {versuch + 1}):", e, flush=True)
-            if code in (401, 403):
-                sys.exit("Gemini: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
-            if (tageslimit or code == 404 or versuch >= 2) and modell != ERSATZMODELL:
-                print(f"::warning::Gemini: weiche auf {ERSATZMODELL} aus", flush=True)
-                modell = ERSATZMODELL
-                time.sleep(5)
-                continue
-            if tageslimit:
-                print("::error::" + "Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
-                sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
-            time.sleep(min(max(warten or 0, pause), 300))
-            pause *= 2
+    """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten; bei leerem Tageskontingent,
+    unbekanntem Modell oder wiederholten Fehlern das naechste kostenlose Modell nehmen."""
+    erstes = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
+    modelle = list(dict.fromkeys([erstes, ERSATZMODELL, *WEITERE_MODELLE]))
+    leer, anderes = 0, 0
+    for modell in modelle:
+        pause = 20
+        for versuch in range(3):
+            try:
+                a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
+                         {"contents": [{"parts": [{"text": auftrag}] + [
+                             {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}}
+                             for b in bilder]}],
+                          "generationConfig": {"responseMimeType": "application/json"}},
+                         {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+                return json.loads(a["candidates"][0]["content"]["parts"][0]["text"])
+            except Exception as e:
+                code, tageslimit, warten = gemini_fehler(e)
+                print(f"Gemini ({modell}, Versuch {versuch + 1}):", e, flush=True)
+                if code in (401, 403):
+                    sys.exit("Gemini: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
+                if tageslimit or code == 404:
+                    leer += bool(tageslimit)
+                    break
+                anderes += versuch == 2
+                if versuch < 2:
+                    time.sleep(min(max(warten or 0, pause), 300))
+                    pause *= 2
+        if modell != modelle[-1]:
+            print(f"::warning::Gemini: {modell} geht gerade nicht, nehme das nächste Modell", flush=True)
+            time.sleep(5)
+    if leer and not anderes:  # alle Modelle leer: heute hilft kein weiterer Versuch
+        print("::error::" + "Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
+        sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
     sys.exit("Gemini nicht erreichbar")
 
 def formvorgabe():
