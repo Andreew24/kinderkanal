@@ -50,6 +50,7 @@ def gemini(auftrag, bilder=()):
                 time.sleep(5)
                 continue
             if tageslimit:
+                print("::error::" + "Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
                 sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
             time.sleep(min(max(warten or 0, pause), 300))
             pause *= 2
@@ -173,6 +174,7 @@ def sprechen(saetze, start):
             if code in (401, 403):
                 sys.exit("Sprachausgabe: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
             if tageslimit:  # Warten hilft heute nicht mehr
+                print("::error::" + "Sprachausgabe: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
                 sys.exit("Sprachausgabe: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
             pause = min(max(warten or 0, pause * 2), 300)
     sys.exit("Sprachausgabe fehlgeschlagen")

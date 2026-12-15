@@ -4,7 +4,8 @@ name: Tägliches Lernvideo
 #   2. Ersteller  zeichnet, animiert, vertont und schneidet das Video
 #   3. Prüfer     sieht NUR das fertige Video und den gesprochenen Text und prüft, ob Bild und Satz zusammenpassen.
 #                 Findet er Fehler, geht es mit Begründung zurück an den Ersteller (höchstens 2 Mal).
-#                 Geht es dann noch nicht durch, startet nach 20 Minuten ein ganz neuer Versuch (höchstens 3 am Tag).
+#                 Geht es dann noch nicht durch, startet sofort ein ganz neuer Versuch mit neuer Geschichte, so lange,
+#                 bis der Prüfer freigibt. Schluss für heute erst, wenn das Gratis-Kontingent von Gemini leer ist.
 #   4. Poster     postet nur, was der Prüfer freigegeben hat, zur Uhrzeit aus posten.yml.
 on:
   schedule:
@@ -241,6 +242,20 @@ jobs:
           VERSUCH: ${{ inputs.versuch || '1' }}
         run: |
           [[ "$VERSUCH" =~ ^[0-9]+$ ]] || { echo "::error::Versuch muss eine Nummer sein."; exit 1; }
-          if [ "$VERSUCH" -ge 3 ]; then echo "::error::3 Versuche ohne Freigabe. Heute wird nichts gepostet. Gründe stehen bei den Prüfern."; exit 1; fi
-          sleep 1200   # falls Google gerade überlastet ist
+          # Leeres Tageskontingent? Dann hilft heute kein weiterer Versuch; morgen geht es von selbst weiter.
+          R="${{ github.repository }}"
+          for j in $(gh api "repos/$R/actions/runs/${{ github.run_id }}/jobs?per_page=50" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
+            if gh api "repos/$R/actions/jobs/$j/logs" 2>/dev/null | grep -q "Tageskontingent aufgebraucht"; then
+              echo "::warning::Gratis-Kontingent von Gemini für heute leer (Versuch $VERSUCH). Morgen geht es mit neuem Kontingent weiter."
+              exit 0
+            fi
+          done
+          # Nur Notbremse gegen eine Endlosschleife durch einen Programmfehler; normal ist das Kontingent viel früher leer.
+          if [ "$VERSUCH" -ge 12 ]; then echo "::error::12 Versuche ohne Freigabe. Bitte die Gründe bei den Prüfern ansehen."; exit 1; fi
+          if [ "${{ contains(needs.*.result, 'failure') }}" = "true" ]; then
+            echo "Technischer Fehler: 20 Minuten warten, falls Google gerade überlastet ist."
+            sleep 1200
+          else
+            echo "Prüfer hat abgelehnt: sofort neuer Versuch mit neuer Geschichte."
+          fi
           gh workflow run taeglich.yml -R "${{ github.repository }}" -f nur_test=false -f versuch=$((VERSUCH + 1))

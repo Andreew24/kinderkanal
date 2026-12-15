@@ -91,7 +91,7 @@ Der Ablauf hilft sich weitgehend selbst:
 
 - **Gemini überlastet oder Minutenlimit:** Er wartet so lange, wie Gemini es verlangt, und versucht es erneut.
 - **Tageskontingent leer oder Gemini hakt dreimal:** Er weicht auf `gemini-flash-lite-latest` aus (größeres Gratis-Kontingent).
-- **Prüfer lehnt ab:** Der Ersteller bessert zweimal nach. Danach startet nach 20 Minuten ein neuer Versuch mit neuer Geschichte, höchstens 3 am Tag.
+- **Prüfer lehnt ab:** Der Ersteller bessert zweimal nach. Danach startet sofort ein neuer Versuch mit neuer Geschichte, und so weiter, bis der Prüfer freigibt. Erst wenn das Gratis-Kontingent von Gemini für den Tag leer ist, ist Schluss; am nächsten Tag geht es von selbst weiter. Nach einem technischen Fehler wartet er vorher 20 Minuten.
 - **Morgens kein Video fertig:** Der Aufpasser (`.github/workflows/aufpasser.yml`) startet um 12:00 Uhr einmal einen Nachholversuch. Gepostet wird trotzdem um 16:00 Uhr.
 - **Heute nichts gepostet:** Um 21:30 Uhr öffnet der Aufpasser ein GitHub-Issue „Aufpasser: Heute wurde nichts gepostet“. Das kommt als Mail und in der GitHub-App. Sobald wieder gepostet wurde, schließt er es von selbst.
 
