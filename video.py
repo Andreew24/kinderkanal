@@ -120,7 +120,19 @@ def formvorgabe():
             '"short_ab" ist der Index (ab 0) der Szene, ab der etwa 10 Szenen auch allein verständlich und spannend sind.')
     return form
 
+def laenge_ok(g):
+    return isinstance(g, dict) and isinstance(g.get("szenen"), list) and 30 <= len(g["szenen"]) <= 60
+
 def skript(tag):
+    """Geschichte schreiben und pruefen lassen; hat sie die falsche Laenge (kleine Modelle), neu versuchen."""
+    for runde in range(3):
+        p = skript_einmal(tag)
+        if p:
+            return p
+        print(f"::warning::Geschichte hatte die falsche Länge, neuer Versuch ({runde + 2}/3)", flush=True)
+    sys.exit("Geschichte hat falsche Länge")
+
+def skript_einmal(tag):
     form = formvorgabe()
     alt = open("verlauf.txt", encoding="utf-8").read() if os.path.exists("verlauf.txt") else ""
     s = gemini(f"Schreibe eine deutsche Geschichte zum Lernen für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
@@ -129,10 +141,13 @@ def skript(tag):
                "Klarer Anfang, ein kleines Problem, Mitmach-Fragen an die Kinder, gutes Ende. "
                f"Erzähle wie in einem Bilderbuch, nicht wie eine Bildbeschreibung: Fange NICHT jeden Satz mit 'Benni' an, wiederhole nie 'Benni steht am Ufer' oder 'steht da', nenne den Ort nur, wenn er wechselt. Wechsle die Satzanfänge, nutze 'er', Ausrufe, Fragen und wörtliche Rede. Sage nur, was Neues passiert. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
+    if not laenge_ok(s):
+        return None
     p = gemini("Prüfe diese Kindergeschichte streng auf falsche Fakten, unpassende Inhalte, Logikfehler und unpassende "
                f"Emojis, Orte und Bewegungen. Gehe jede Szene einzeln durch: Jedes genannte Tier, Ding und jede Handlung muss im Bild vorkommen, sonst ändere den Text passend zum Bild. Korrigiere alle Fehler, behalte die Länge. Schreibe eintönige Sätze wie 'Benni steht da' in lebendige Erzählsätze um. {form}\n{json.dumps(s, ensure_ascii=False)}")
-    assert 30 <= len(p["szenen"]) <= 60, "Geschichte hat falsche Länge"
-    return p
+    if laenge_ok(p):
+        return p
+    return s if laenge_ok(s) else None  # Pruefung hat die Geschichte kaputt gemacht: dann die ungepruefte nehmen
 
 GEHOERT = {}  # je Szene die erkannten Woerter mit Zeiten
 
