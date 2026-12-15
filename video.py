@@ -59,7 +59,7 @@ def gemini(auftrag, bilder=()):
     while k < len(modelle):
         modell = modelle[k]
         k += 1
-        if k == 2:  # erst wenn die ersten beiden nicht gehen, nach weiteren Modellen fragen
+        if k == min(2, len(modelle)):  # erst wenn die ersten nicht gehen, nach weiteren Modellen fragen
             modelle += [m for m in flash_modelle() if m not in modelle]
         pause = 20
         for versuch in range(3):
@@ -282,9 +282,31 @@ def zusammenfuegen(teile, ziel):
     open("liste.txt", "w").write("\n".join(f"file '{t}'" for t in teile))
     ffmpeg("-f", "concat", "-safe", "0", "-i", "liste.txt", "-c", "copy", ziel)
 
+ANDERE = re.compile(r"\b(hase|vogel|fisch|frosch|eule|fuchs|igel|maus|ente|reh|b\u00e4r|katze|hund|kuh|schwein|"
+                    r"schaf|pferd|eichh\u00f6rnchen|schnecke|biene|marienk\u00e4fer|schmetterling|mama|papa|stern|mond|sonne)\b")
+
+def benni_rede(szene):
+    """Bennis eigene Worte. Nur woertliche Rede in Anfuehrungszeichen zaehlt; fehlt benni_sagt, obwohl Benni
+    laut Text spricht, wird es aus dem Text genommen. Ohne woertliche Rede bleibt der Mund zu."""
+    text = str(szene.get("text") or "")
+    rede = str(szene.get("benni_sagt") or "")
+    zitate = re.findall(r"[\u201e\u201c\u00bb\"]([^\u201c\u201d\u00ab\"]+)[\u201c\u201d\u00ab\"]", text)
+    if not zitate:
+        # ganzer Satz ist Bennis Rede (ohne Anfuehrungszeichen)?
+        return rede if norm(rede) and difflib.SequenceMatcher(None, norm(rede), norm(text)).ratio() > 0.8 else ""
+    if norm(rede):
+        return rede
+    rest = text
+    for z in zitate:
+        rest = rest.replace(z, " ")
+    rest = rest.lower()
+    if "benni" in rest or re.search(r"\ber\b", rest) and not ANDERE.search(rest):
+        return " ".join(zitate)
+    return ""
+
 def redefenster(szene, i):
     """Wann spricht Benni selbst? (Beginn, Ende) in Sekunden oder None."""
-    rede = str(szene.get("benni_sagt") or "")
+    rede = benni_rede(szene)
     if not norm(rede) or not GEHOERT.get(i):
         return None
     ist = "".join(norm(w.word) for w in GEHOERT[i])

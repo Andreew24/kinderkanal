@@ -200,3 +200,12 @@ class GeminiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BenniRedeTest(unittest.TestCase):
+    def test_nur_woertliche_rede_oeffnet_den_mund(self):
+        f = video.benni_rede
+        self.assertEqual(f({"text": "Benni ruft: „Tschüss Sterne!“", "benni_sagt": ""}), "Tschüss Sterne!")
+        self.assertEqual(f({"text": "Benni fragt sich, ob der Baum hoch genug ist.", "benni_sagt": "Ist er hoch?"}), "")
+        self.assertEqual(f({"text": "„Hallo!“, ruft der Hase.", "benni_sagt": ""}), "")
+        self.assertEqual(f({"text": "Hallo Kinder!", "benni_sagt": "Hallo Kinder!"}), "Hallo Kinder!")
