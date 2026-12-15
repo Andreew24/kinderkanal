@@ -54,16 +54,32 @@ def fertigstellen(s):
 
 def erstellen(s):
     video.bildpruefung(s)  # eigene Vorab-Kontrolle am Storyboard
-    szenen = s["szenen"]
-    for start in range(0, len(szenen), 15):  # ein Sprachaufruf je 15 Szenen (Gratis-Grenze)
-        video.sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
+    alles_sprechen(s)
     fertigstellen(s)
+
+
+def alles_sprechen(s):
+    szenen = s["szenen"]
+    stimmen = [video.sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
+               for start in range(0, len(szenen), 15)]  # ein Sprachaufruf je 15 Szenen (Gratis-Grenze)
+    if len(set(stimmen)) > 1:  # mitten im Video auf eine Ersatzstimme gewechselt: alles mit derselben Stimme
+        print(f"::warning::Stimme gewechselt ({', '.join(stimmen)}), spreche alles mit {stimmen[-1]} neu", flush=True)
+        for start in range(0, len(szenen), 15):
+            video.sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
 
 
 def neu_sprechen(s, nummern):
     """Nur die genannten Szenen neu vertonen, alle in EINEM Sprachaufruf."""
     tmp = 1000
-    video.sprechen([s["szenen"][i]["text"] for i in nummern], tmp)
+    vorher = video.stimme()
+    if video.sprechen([s["szenen"][i]["text"] for i in nummern], tmp) != vorher and vorher:
+        print("::warning::Andere Stimme als im Video, spreche alles neu", flush=True)
+        for k in range(len(nummern)):
+            video.GEHOERT.pop(tmp + k, None)
+            if os.path.exists(f"ton{tmp + k}.wav"):
+                os.remove(f"ton{tmp + k}.wav")
+        alles_sprechen(s)
+        return
     for k, i in enumerate(nummern):
         os.replace(f"ton{tmp + k}.wav", f"ton{i}.wav")
         video.GEHOERT[i] = video.GEHOERT.pop(tmp + k)

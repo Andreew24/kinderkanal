@@ -1,7 +1,7 @@
 import base64, datetime, difflib, functools, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from multiprocessing import Pool
 from PIL import Image, ImageDraw
-import animation
+import animation, ki
 from zeichnungen import STORY_DINGE
 
 THEMEN = ["Tiere", "Weltraum", "Wie funktioniert das?", "Zahlen und Zählen",
@@ -49,9 +49,18 @@ def gemini_fehler(e):
     except Exception:
         return e.code, False, None
 
+GEMINI_LEER = False  # alle Gemini-Modelle heute leer, aber ein anderer Anbieter hilft aus
+
 def gemini(auftrag, bilder=()):
     """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten; bei leerem Tageskontingent,
     unbekanntem Modell oder wiederholten Fehlern das naechste kostenlose Modell nehmen."""
+    global GEMINI_LEER
+    if GEMINI_LEER:  # heute schon alles leer: gleich die anderen kostenlosen Anbieter fragen
+        antwort = ki.frage(auftrag, bilder)
+        if antwort is not None:
+            return antwort
+        print("::error::" + "Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)
+        sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
     erstes = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
     modelle = list(dict.fromkeys([erstes, ERSATZMODELL]))
     leer, anderes = 0, 0
@@ -86,6 +95,11 @@ def gemini(auftrag, bilder=()):
         if k < len(modelle) or k == 1:
             print(f"::warning::Gemini: {modell} geht gerade nicht, nehme das nächste Modell", flush=True)
             time.sleep(5)
+    # Kein Gemini-Modell ging: weitere kostenlose Anbieter fragen (Mistral, Groq, OpenRouter, Cloudflare)
+    antwort = ki.frage(auftrag, bilder)
+    if antwort is not None:
+        GEMINI_LEER = leer and not anderes
+        return antwort
     if leer and not anderes:  # alle Modelle leer: heute hilft kein weiterer Versuch
         print("::error::" + "Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
         sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
@@ -200,19 +214,46 @@ def bildpruefung(s):
 
 ERSATZSTIMME = os.environ.get("ERSATZSTIMME") or "de-DE-KatjaNeural"
 
+def stimme_merken(name):
+    """Welche Stimme dieses Video hat (liegt in der Werkstatt), damit Nachbesserungen gleich klingen."""
+    with open("stimme.txt", "w") as f:
+        f.write(name)
+    return name
+
+def stimme():
+    if not os.path.exists("stimme.txt"):
+        return ""
+    with open("stimme.txt") as f:
+        return f.read().strip()
+
 def sprechen_ersatz(saetze, start):
-    """Kostenlose Ersatzstimme (edge-tts), wenn die Gemini-Sprachausgabe fuer heute aufgebraucht ist."""
-    import asyncio, edge_tts
-    print(f"::warning::Gemini-Sprachausgabe leer, nehme Ersatzstimme {ERSATZSTIMME}", flush=True)
-    asyncio.run(edge_tts.Communicate("\n\n".join(saetze), ERSATZSTIMME, rate="-10%").save("alles.mp3"))
-    ffmpeg("-i", "alles.mp3", "-ar", "24000", "-ac", "1", "alles.wav")
-    return schneiden(saetze, start)
+    """Kostenlose Ersatzstimme (edge-tts), wenn die Gemini-Sprachausgabe fuer heute aufgebraucht ist.
+    Geht auch die nicht, spricht Piper direkt auf dem GitHub-Rechner (ohne Konto, ohne Limit)."""
+    text = "\n\n".join(saetze)
+    if stimme() != "piper":
+        import asyncio, edge_tts
+        print(f"::warning::Gemini-Sprachausgabe geht nicht, nehme Ersatzstimme {ERSATZSTIMME}", flush=True)
+        for versuch in range(3):
+            try:
+                asyncio.run(edge_tts.Communicate(text, ERSATZSTIMME, rate="-10%").save("alles.mp3"))
+                ffmpeg("-i", "alles.mp3", "-ar", "24000", "-ac", "1", "alles.wav")
+            except Exception as e:
+                print(f"edge-tts (Versuch {versuch + 1}):", repr(e), flush=True)
+                time.sleep(30)
+                continue
+            schneiden(saetze, start)
+            return stimme_merken("edge")
+    ki.piper(text, "alles.wav")
+    schneiden(saetze, start)
+    return stimme_merken("piper")
 
 def sprechen(saetze, start):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
     text = " <long pause> ".join(saetze)
     stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern eine Geschichte vorliest. "
             "Lebendige Betonung, ruhiges Tempo, nach jedem Absatz eine deutliche Pause.")
+    if stimme() in ("edge", "piper"):  # dieses Video hat schon die Ersatzstimme: dabei bleiben
+        return sprechen_ersatz(saetze, start)
     pause = 25  # Gratis-Stufe: hoechstens 3 Aufrufe pro Minute
     for versuch in range(4):
         time.sleep(pause)
@@ -227,7 +268,8 @@ def sprechen(saetze, start):
             daten = [c["data"] for st in a["steps"] if st.get("type") == "model_output"
                      for c in st["content"] if c.get("type") == "audio"][-1]
             open("alles.wav", "wb").write(base64.b64decode(daten))
-            return schneiden(saetze, start)
+            schneiden(saetze, start)
+            return stimme_merken("gemini")
         except Exception as e:
             code, tageslimit, warten = gemini_fehler(e)
             print(f"Sprache (Versuch {versuch + 1}):", e, flush=True)
