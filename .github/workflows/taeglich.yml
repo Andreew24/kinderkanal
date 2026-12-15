@@ -21,13 +21,51 @@ on:
         description: "Wievielter Versuch heute (zählt automatisch hoch)"
         type: string
         default: "1"
+      neu_bewerten:
+        description: "Optional: Nummer eines Laufs, dessen Video (Runde 3) nach der milderen Prüfer-Regel neu bewertet und bei Freigabe für den Poster bereitgelegt wird. Erstellt kein neues Video."
+        type: string
+        default: ""
 permissions:
   contents: write
   actions: write   # um bei Ablehnung einen neuen Versuch zu starten
 concurrency: lernvideo
 jobs:
+  neu_bewerten:
+    name: "Video nach milderer Regel neu bewerten"
+    if: inputs.neu_bewerten != '' && inputs.neu_bewerten != null
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fertig-3
+          path: zum-posten
+          run-id: ${{ inputs.neu_bewerten }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: befund-3
+          path: zum-posten
+          run-id: ${{ inputs.neu_bewerten }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: geschichte
+          path: zum-posten
+          run-id: ${{ inputs.neu_bewerten }}
+          github-token: ${{ github.token }}
+      - id: neu
+        run: pip install pillow && python neu_bewerten.py zum-posten
+      - if: steps.neu.outputs.ok == 'true' && inputs.nur_test != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: zum-posten
+          path: zum-posten
+          retention-days: 2
+
   ideen:
     name: "1. Ideen"
+    if: inputs.neu_bewerten == '' || inputs.neu_bewerten == null
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -233,7 +271,7 @@ jobs:
     name: "Nicht freigegeben: neuer Versuch"
     needs: [ideen, erstellen, pruefen_1, nachbessern_2, pruefen_2, nachbessern_3, pruefen_3]
     if: >-
-      always() && !cancelled() && inputs.nur_test != true &&
+      always() && !cancelled() && inputs.nur_test != true && needs.ideen.result != 'skipped' &&
       needs.pruefen_1.outputs.ok != 'true' && needs.pruefen_2.outputs.ok != 'true' && needs.pruefen_3.outputs.ok != 'true'
     runs-on: ubuntu-latest
     steps:

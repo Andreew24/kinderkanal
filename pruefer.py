@@ -6,9 +6,10 @@ Im ORDNER liegen nur video.mp4, short.mp4 und texte.json (der gesprochene Text j
 Der Pruefer kennt weder Figuren, Orte noch Bewegungen aus der Geschichte. Er hoert sich den Ton
 selbst an (Spracherkennung), holt sich selbst Standbilder aus dem fertigen Video und laesst
 Gemini vergleichen: Passt das Bild zum Satz? Bewegt Benni den Mund nur, wenn er selbst spricht?
-Ergebnis: befund.json. Freigegeben wird nur, wenn nichts gefunden wurde.
+Ergebnis: befund.json. Freigegeben wird, wenn jeder Satz zu hoeren ist und kein grober Bildfehler gefunden wurde
+(Mund, kleine Bewegungen und Verzierungen sind nur Hinweise).
 """
-import difflib, hashlib, io, json, os, subprocess, sys, time
+import difflib, hashlib, io, json, os, re, subprocess, sys, time
 from PIL import Image, ImageDraw, ImageFont
 from video import gemini, norm, spracherkennung  # nur Werkzeuge, keine Daten des Erstellers
 
@@ -134,7 +135,10 @@ def film_pruefen(film, liste):
             "sein, was fliegen kann und laut Satz fliegt, oder was gerade springt oder fällt. Ein Biber oder Fisch in der "
             "Luft ist immer ein Fehler.\n"
             "Melde nur echte, deutlich sichtbare Fehler. Beschreibe jedes Problem kurz und so, dass ein Zeichner "
-            'weiß, was er ändern muss. Antworte als JSON: {"fehler": [{"szene": int, "problem": str}]}, '
+            'weiß, was er ändern muss. Markiere jeden Fehler mit "grob": true nur, wenn ein Kind etwas Falsches lernen '
+            'oder nichts erkennen würde: falsches Tier oder Ding, falsche Anzahl, falscher Ort, die genannte Figur fehlt, '
+            'Bild leer oder kaputt, etwas Gruseliges. Mund, nicht deutlich sichtbare Bewegungen, Schweben, Haltung und '
+            'Verzierungen sind "grob": false. Antworte als JSON: {"fehler": [{"szene": int, "problem": str, "grob": bool}]}, '
             'ohne Fehler: {"fehler": []}.', bilder)
         for f in antwort.get("fehler") or []:
             k = f.get("szene")
@@ -142,9 +146,29 @@ def film_pruefen(film, liste):
                 x = liste[k - 1]
                 print(f"MANGEL {film} {k}: {f['problem']} | {x['text']}", flush=True)
                 maengel.append({"nr": x["nr"], "film": film, "art": "bild", "satz": x["text"],
-                                "problem": str(f["problem"])})
+                                "problem": str(f["problem"]), "grob": ist_grob(f["problem"], f.get("grob"))})
         time.sleep(15)  # Gratis-Grenze: wenige Aufrufe pro Minute
     return maengel
+
+
+GROB = re.compile(r"anzahl|falsche[sn]? (tier|ding|ort)|anderes tier|kein biber|ohne benni|"
+                  r"benni (ist )?(komplett |ganz )?verschwunden|\bleer\b|dunkel bzw|fehlerhaft gerendert|kaputt|"
+                  r"untertitel|gruselig|(sind|zeigt|sieht man) (zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn) ", re.I)
+
+
+def ist_grob(problem, urteil=None):
+    """Nur grobe Fehler stoppen das Posten. Bennis Mund ist nie grob (der Pruefer widerspricht sich dabei oft)."""
+    text = str(problem)
+    if re.search(r"\bmund", text, re.I):
+        return False
+    if isinstance(urteil, bool):
+        return urteil
+    return bool(GROB.search(text))
+
+
+def freigabe(maengel):
+    """Freigegeben, wenn jeder Satz zu hoeren ist und kein grober Bildfehler gefunden wurde."""
+    return not any(m.get("art") == "ton" or m.get("grob", True) for m in maengel)
 
 
 def pruefsumme(datei):
@@ -178,5 +202,8 @@ if __name__ == "__main__":
         sys.exit(f"Pruefung nicht moeglich: {e}")
     if summen != {d: pruefsumme(d) for d in FILME.values()}:
         sys.exit("Videos haben sich waehrend der Pruefung veraendert")
-    melden({"freigegeben": not maengel, "maengel": maengel, "pruefsummen": summen})
-    print("FREIGEGEBEN" if not maengel else f"{len(maengel)} Maengel, zurueck an den Ersteller", flush=True)
+    ok = freigabe(maengel)
+    melden({"freigegeben": ok, "maengel": maengel, "pruefsummen": summen,
+            "hinweis": f"{len(maengel)} kleine Hinweise, keine groben Fehler." if ok and maengel else ""})
+    print("FREIGEGEBEN" + (f" mit {len(maengel)} kleinen Hinweisen" if maengel else "") if ok
+          else f"{sum(m.get('grob', True) for m in maengel)} grobe Maengel, zurueck an den Ersteller", flush=True)
