@@ -288,11 +288,10 @@ def figur(bild, z, aktion, x, y, g, t, zeit, dauer, k, mund=0.0, neu=False):
         if anteil < 0.999:
             art, stark = "laufen", min(1.0, 0.25 + tempo)
     elif aktion == "huepfen":
-        hoehe, sy = sprung((zeit + k * 1.3) % 3.6) if (zeit + k * 1.3) % 3.6 < 1.8 else (0.0, 1.0)
+        hoehe, sy = sprung((zeit + k * 1.3) * 1.5)  # ohne Pause und deutlich hoch: in jedem Standbild gut zu erkennen
         sy = 1 - (1 - sy) * 0.5
         sx = 1 + (1 - sy) * 0.6
-        hoch = hoehe
-        art, y = "huepfen", y - 80 * hoehe
+        art, y = "huepfen", y - g * 0.55 * hoehe
         hoch = 0.6 * hoehe
     elif aktion == "schwimmen":
         art = "schwimmen"
@@ -748,7 +747,7 @@ def mundbewegung(i, fenster, bilder):
         for k, l in enumerate(laut):
             ziel = k + round(0.2 * FPS)  # der Ton setzt 0,2 s spaeter ein
             if ziel < bilder and fenster[0] <= k / FPS <= fenster[1]:
-                offen[ziel] = min(1.0, l / spitze)
+                offen[ziel] = min(1.0, 0.45 + 0.55 * l / spitze)  # waehrend Benni spricht immer sichtbar offen
     return offen
 
 
