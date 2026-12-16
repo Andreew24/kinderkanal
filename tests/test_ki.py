@@ -114,10 +114,10 @@ class StimmeTest(Grundlage):
         self.addCleanup(os.chdir, alt)
 
     def test_ersatzstimme_bleibt_fuer_das_ganze_video(self):
-        video.stimme_merken("edge")
-        with mock.patch.object(video, "post") as post, \
-                mock.patch.object(video, "sprechen_ersatz", return_value="edge") as ersatz:
-            self.assertEqual(video.sprechen(["Hallo"], 0), "edge")
+        video.stimme_merken("microsoft")
+        with mock.patch.object(video, "STIMME", "gemini"), mock.patch.object(video, "post") as post, \
+                mock.patch.object(video, "sprechen_ersatz", return_value="microsoft") as ersatz:
+            self.assertEqual(video.abschnitt_sprechen(["Hallo"], 0), "microsoft")
         post.assert_not_called()
         ersatz.assert_called_once()
 
@@ -129,12 +129,20 @@ class StimmeTest(Grundlage):
         piper.assert_called_once()
         self.assertEqual(video.stimme(), "piper")
 
-    def test_stimmwechsel_mittendrin_spricht_alles_neu(self):
-        s = {"szenen": [{"text": f"Satz {i}"} for i in range(30)]}
-        with mock.patch.object(video, "sprechen", side_effect=["gemini", "edge", "edge", "edge"]) as sprechen:
-            ersteller.alles_sprechen(s)
-        self.assertEqual(sprechen.call_count, 4)
+    def test_microsoft_faellt_mittendrin_aus_dann_alles_mit_piper(self):
+        szenen = [{"text": f"Satz {i}"} for i in range(30)]
+        with mock.patch.object(video, "STIMME", "microsoft"), \
+                mock.patch.object(video, "sprechen_ersatz", side_effect=["microsoft", "piper", "piper", "piper"]) as ms:
+            self.assertEqual(video.vertonen(szenen), "piper")
+        self.assertEqual([c.args[1] for c in ms.call_args_list], [0, 15, 0, 15])
 
+    def test_nachbessern_mit_anderer_stimme_vertont_alles_neu(self):
+        video.stimme_merken("gemini")
+        s = {"szenen": [{"text": f"Satz {i}"} for i in range(20)]}
+        with mock.patch.object(video, "abschnitt_sprechen", return_value="microsoft"), \
+                mock.patch.object(video, "vertonen", return_value="microsoft") as alles:
+            ersteller.neu_sprechen(s, [3])
+        alles.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,7 +14,7 @@ Alles ist gezeichnet und kostenlos. Niemand muss etwas von Hand machen.
 1. **Geschichte:** Gemini schreibt eine Geschichte (42 bis 45 Szenen) zum Thema des Wochentags. Themen aus `verlauf.txt` werden nicht wiederholt.
 2. **Prüfung:** Gemini prüft die Geschichte noch einmal auf falsche Fakten und Fehler.
 3. **Bildkontrolle:** Gemini sieht sich Standbilder jeder Szene an und bessert aus, was nicht zum Satz passt (bis zu 3 Runden).
-4. **Sprache:** Gemini liest die Geschichte vor (Stimme „Leda“). Eine Spracherkennung prüft danach, ob jeder Satz zum Bild passt.
+4. **Sprache:** Eine kostenlose Microsoft-Stimme („Katja“, ohne Tageslimit) liest die ganze Geschichte vor. Ein Video hat immer durchgehend eine Stimme. Wer lieber die Gemini-Stimme „Leda“ möchte, legt unter Settings → Secrets and variables → Actions → Variables die Variable `STIMME` mit dem Wert `gemini` an; fällt Gemini mittendrin aus, wird das ganze Video mit Katja neu vertont. Eine Spracherkennung prüft danach, ob jeder Satz zum Bild passt.
 5. **Zeichnen:** `animation.py`, `zeichnungen.py` und `biber.py` zeichnen jede Szene. Benni bewegt den Mund nur, wenn er selbst spricht.
 6. **Veröffentlichen:** Die Videos kommen als Release ins GitHub-Projekt. Buffer holt sie dort ab und stellt sie auf YouTube und TikTok.
 

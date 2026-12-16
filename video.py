@@ -214,6 +214,10 @@ def bildpruefung(s):
 
 ERSATZSTIMME = os.environ.get("ERSATZSTIMME") or "de-DE-KatjaNeural"
 
+# Welche Stimme das Video spricht: "microsoft" (edge-tts, kostenlos ohne Tageslimit) oder "gemini".
+# Ein Video hat immer durchgehend eine Stimme (gemerkt in werkstatt/stimme.txt, auch fuers Nachbessern).
+STIMME = (os.environ.get("STIMME") or "microsoft").strip().lower()
+
 def stimme_merken(name):
     """Welche Stimme dieses Video hat (liegt in der Werkstatt), damit Nachbesserungen gleich klingen."""
     with open("stimme.txt", "w") as f:
@@ -227,12 +231,12 @@ def stimme():
         return f.read().strip()
 
 def sprechen_ersatz(saetze, start):
-    """Kostenlose Ersatzstimme (edge-tts), wenn die Gemini-Sprachausgabe fuer heute aufgebraucht ist.
+    """Kostenlose Microsoft-Stimme (edge-tts): Standard, und Ersatz, wenn Gemini nicht spricht.
     Geht auch die nicht, spricht Piper direkt auf dem GitHub-Rechner (ohne Konto, ohne Limit)."""
     text = "\n\n".join(saetze)
     if stimme() != "piper":
         import asyncio, edge_tts
-        print(f"::warning::Gemini-Sprachausgabe geht nicht, nehme Ersatzstimme {ERSATZSTIMME}", flush=True)
+        print(f"Stimme: {ERSATZSTIMME}", flush=True)
         for versuch in range(3):
             try:
                 asyncio.run(edge_tts.Communicate(text, ERSATZSTIMME, rate="-10%").save("alles.mp3"))
@@ -242,18 +246,23 @@ def sprechen_ersatz(saetze, start):
                 time.sleep(30)
                 continue
             schneiden(saetze, start)
-            return stimme_merken("edge")
+            return stimme_merken("microsoft")
     ki.piper(text, "alles.wav")
     schneiden(saetze, start)
     return stimme_merken("piper")
 
-def sprechen(saetze, start):
+def abschnitt_sprechen(saetze, start):
+    """Einen Abschnitt mit der Stimme sprechen, die dieses Video schon hat (oder der eingestellten)."""
+    bisher = stimme()
+    if bisher in ("microsoft", "piper") or (not bisher and STIMME != "gemini"):
+        return sprechen_ersatz(saetze, start)
+    return sprechen(saetze, start)
+
+def sprechen(saetze, start, ersatz=None):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
     text = " <long pause> ".join(saetze)
     stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern eine Geschichte vorliest. "
             "Lebendige Betonung, ruhiges Tempo, nach jedem Absatz eine deutliche Pause.")
-    if stimme() in ("edge", "piper"):  # dieses Video hat schon die Ersatzstimme: dabei bleiben
-        return sprechen_ersatz(saetze, start)
     pause = 25  # Gratis-Stufe: hoechstens 3 Aufrufe pro Minute
     for versuch in range(4):
         time.sleep(pause)
@@ -276,9 +285,9 @@ def sprechen(saetze, start):
             if code in (401, 403):
                 sys.exit("Sprachausgabe: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
             if tageslimit:  # Warten hilft heute nicht mehr: Ersatzstimme
-                return sprechen_ersatz(saetze, start)
+                return (ersatz or sprechen_ersatz)(saetze, start)
             pause = min(max(warten or 0, pause * 2), 300)
-    return sprechen_ersatz(saetze, start)
+    return (ersatz or sprechen_ersatz)(saetze, start)
 
 def norm(t):
     return "".join(z for z in t.lower() if z.isalnum())
@@ -407,11 +416,32 @@ def rendern(szenen, wahl, quer, name):
     zusammenfuegen([f"{name}{i}.mp4" for i in wahl], "video.mp4" if quer else "short.mp4")
     return sum(dauern)
 
+def vertonen(szenen):
+    """Vertont alle Szenen in Abschnitten zu 15 mit derselben Stimme.
+    Faellt Gemini mittendrin aus, wird das ganze Video mit der Microsoft-Stimme neu vertont."""
+    abschnitte = [([sz["text"] for sz in szenen[a:a + 15]], a) for a in range(0, len(szenen), 15)]
+    if STIMME == "gemini":
+        def abbrechen(*_):
+            raise StimmeGewechselt
+        try:
+            for saetze, start in abschnitte:
+                sprechen(saetze, start, ersatz=abbrechen)
+            return "gemini"
+        except StimmeGewechselt:
+            print("::warning::Gemini-Stimme fiel aus, ganzes Video bekommt die Microsoft-Stimme", flush=True)
+    stimmen = [sprechen_ersatz(saetze, start) for saetze, start in abschnitte]
+    if len(set(stimmen)) > 1:  # Microsoft fiel mittendrin aus: alles mit Piper, damit es gleich klingt
+        print("::warning::Microsoft-Stimme fiel aus, ganzes Video bekommt die Piper-Stimme", flush=True)
+        stimmen = [sprechen_ersatz(saetze, start) for saetze, start in abschnitte]
+    return stimmen[-1]
+
+class StimmeGewechselt(Exception):
+    pass
+
 def video(s):
     bildpruefung(s)
     szenen = s["szenen"]
-    for start in range(0, len(szenen), 15):
-        sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
+    vertonen(szenen)
     lang = rendern(szenen, list(range(len(szenen))), True, "lang")
     # Short: hochkant, ab der von Gemini gewaehlten Stelle, rund eine Minute
     ab = max(0, min(int(s.get("short_ab", 0)), len(szenen) - 10))

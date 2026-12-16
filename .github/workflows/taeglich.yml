@@ -36,6 +36,9 @@ env:
   OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  # Stimme fuer das ganze Video: microsoft (Standard, ohne Tageslimit) oder gemini.
+  # Umstellen unter Settings > Secrets and variables > Actions > Variables: STIMME
+  STIMME: ${{ vars.STIMME }}
 jobs:
   neu_bewerten:
     name: "Video nach milderer Regel neu bewerten"
