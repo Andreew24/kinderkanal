@@ -3,7 +3,7 @@ import datetime, io, json, os, sys, unittest, urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import aufpasser, video
+import aufpasser, ersteller, video
 
 JETZT = "2026-12-14T11:00:00Z"   # 12:00 Uhr in Berlin
 GESTERN = "2026-12-13T11:00:00Z"
@@ -231,6 +231,24 @@ class StimmeTest(unittest.TestCase):
             self.assertEqual(video.vertonen(self.szenen), "gemini")
         self.assertEqual(gemini.call_count, 3)
         ms.assert_not_called()
+
+
+class ErstellerStimmeTest(unittest.TestCase):
+    """Auch beim Nachbessern bleibt es bei einer Stimme."""
+    def test_nachbessern_mit_microsoft_nur_die_szenen(self):
+        s = {"stimme": "microsoft", "szenen": [{"text": f"Satz {i}."} for i in range(5)]}
+        with mock.patch.object(video, "sprechen_ersatz") as ms, mock.patch.object(video, "sprechen") as gemini, \
+             mock.patch.object(ersteller.os, "replace"), mock.patch.dict(video.GEHOERT, {1000: [], 1001: []}):
+            ersteller.neu_sprechen(s, [1, 3])
+        ms.assert_called_once_with(["Satz 1.", "Satz 3."], 1000)
+        gemini.assert_not_called()
+
+    def test_nachbessern_mit_gemini_vertont_alles_neu(self):
+        s = {"stimme": "gemini", "szenen": [{"text": f"Satz {i}."} for i in range(5)]}
+        with mock.patch.object(video, "vertonen", return_value="microsoft") as alles:
+            ersteller.neu_sprechen(s, [1])
+        alles.assert_called_once()
+        self.assertEqual(s["stimme"], "microsoft")
 
 
 class BenniRedeTest(unittest.TestCase):

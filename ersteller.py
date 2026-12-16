@@ -54,16 +54,19 @@ def fertigstellen(s):
 
 def erstellen(s):
     video.bildpruefung(s)  # eigene Vorab-Kontrolle am Storyboard
-    szenen = s["szenen"]
-    for start in range(0, len(szenen), 15):  # ein Sprachaufruf je 15 Szenen (Gratis-Grenze)
-        video.sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
+    s["stimme"] = video.vertonen(s["szenen"])  # das ganze Video mit einer Stimme
     fertigstellen(s)
 
 
 def neu_sprechen(s, nummern):
-    """Nur die genannten Szenen neu vertonen, alle in EINEM Sprachaufruf."""
+    """Die genannten Szenen neu vertonen, mit derselben Stimme wie der Rest.
+    Die Microsoft-Stimme klingt bei jedem Aufruf gleich. Gemini klingt bei jedem Aufruf etwas anders,
+    darum wird dann das ganze Video neu vertont."""
+    if s.get("stimme") != "microsoft":  # Gemini oder unbekannt: lieber alles neu
+        s["stimme"] = video.vertonen(s["szenen"])
+        return
     tmp = 1000
-    video.sprechen([s["szenen"][i]["text"] for i in nummern], tmp)
+    video.sprechen_ersatz([s["szenen"][i]["text"] for i in nummern], tmp)
     for k, i in enumerate(nummern):
         os.replace(f"ton{tmp + k}.wav", f"ton{i}.wav")
         video.GEHOERT[i] = video.GEHOERT.pop(tmp + k)
