@@ -347,18 +347,20 @@ def figur(bild, z, aktion, x, y, g, t, zeit, dauer, k, mund=0.0, neu=False):
     return x, y
 
 
+TAUCHTIEFE = 0.45  # Anteil der Strecke nach unten; 1.0 waere ganz verschwunden
+
+
 def tauchbeginn(wann, dauer):
     """Beim gesprochenen Wort, aber so frueh, dass man das Auftauchen noch sieht."""
     return max(0.2, min(0.8 if wann is None else wann, dauer - 2.5))
 
 
 def untertauchen(bild, z, x, y, g, t, zeit, dauer, k, mund, wann, linie):
-    """Kopf voran ins Wasser, kurz ganz weg, dann wieder hoch."""
+    """Kopf voran ins Wasser, nur Ruecken und Schwanz schauen noch heraus, dann wieder hoch.
+    Ganz weg ist Benni nie: sonst sieht ein Standbild wie ein leerer Fluss aus."""
     s = t - tauchbeginn(wann, dauer)
-    kipp = sanft(s / 0.45) if s < 1.5 else 0.0
-    weg = sanft((s - 0.45) / 0.3) if s < 1.5 else 1 - sanft((s - 1.5) / 0.45)
-    if weg > 0.99:
-        return x, y
+    kipp = sanft(s / 0.45) if s < 1.5 else 1 - sanft((s - 1.5) / 0.45)
+    weg = TAUCHTIEFE * (sanft((s - 0.45) / 0.3) if s < 1.5 else 1 - sanft((s - 1.5) / 0.45))
     if s < 0 or s > 1.95:
         return figur(bild, z, "schwimmen", x, y, g, t, zeit, dauer, k, mund)
     ebene = Image.new("RGBA", bild.size)
