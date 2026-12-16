@@ -54,7 +54,7 @@ def fertigstellen(s):
 
 def erstellen(s):
     video.bildpruefung(s)  # eigene Vorab-Kontrolle am Storyboard
-    alles_sprechen(s)
+    s["stimme"] = alles_sprechen(s)  # das ganze Video mit einer Stimme
     fertigstellen(s)
 
 
@@ -66,16 +66,21 @@ def alles_sprechen(s):
 
 
 def neu_sprechen(s, nummern):
-    """Nur die genannten Szenen neu vertonen, alle in EINEM Sprachaufruf."""
+    """Die genannten Szenen neu vertonen, mit derselben Stimme wie der Rest.
+    Die Microsoft-Stimme klingt bei jedem Aufruf gleich. Gemini klingt bei jedem Aufruf etwas anders,
+    darum wird dann das ganze Video neu vertont."""
+    if s.get("stimme") not in ("microsoft", "piper"):  # Gemini oder unbekannt: lieber alles neu
+        s["stimme"] = alles_sprechen(s)
+        return
     tmp = 1000
-    vorher = video.stimme()
-    if video.abschnitt_sprechen([s["szenen"][i]["text"] for i in nummern], tmp) != vorher and vorher:
-        print("::warning::Andere Stimme als im Video, spreche alles neu", flush=True)
+    video.stimme_merken(s["stimme"])
+    if video.sprechen_ersatz([s["szenen"][i]["text"] for i in nummern], tmp) != s["stimme"]:
+        print("::warning::Andere Stimme als im Video (Microsoft fiel aus), spreche alles neu", flush=True)
         for k in range(len(nummern)):
             video.GEHOERT.pop(tmp + k, None)
             if os.path.exists(f"ton{tmp + k}.wav"):
                 os.remove(f"ton{tmp + k}.wav")
-        alles_sprechen(s)
+        s["stimme"] = alles_sprechen(s)
         return
     for k, i in enumerate(nummern):
         os.replace(f"ton{tmp + k}.wav", f"ton{i}.wav")

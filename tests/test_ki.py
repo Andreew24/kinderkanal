@@ -113,14 +113,6 @@ class StimmeTest(Grundlage):
         os.chdir(ordner)
         self.addCleanup(os.chdir, alt)
 
-    def test_ersatzstimme_bleibt_fuer_das_ganze_video(self):
-        video.stimme_merken("microsoft")
-        with mock.patch.object(video, "STIMME", "gemini"), mock.patch.object(video, "post") as post, \
-                mock.patch.object(video, "sprechen_ersatz", return_value="microsoft") as ersatz:
-            self.assertEqual(video.abschnitt_sprechen(["Hallo"], 0), "microsoft")
-        post.assert_not_called()
-        ersatz.assert_called_once()
-
     def test_edge_kaputt_dann_piper(self):
         with mock.patch.dict(sys.modules, {"edge_tts": mock.MagicMock()}), \
                 mock.patch("asyncio.run", side_effect=RuntimeError("weg")), \
@@ -137,12 +129,12 @@ class StimmeTest(Grundlage):
         self.assertEqual([c.args[1] for c in ms.call_args_list], [0, 15, 0, 15])
 
     def test_nachbessern_mit_anderer_stimme_vertont_alles_neu(self):
-        video.stimme_merken("gemini")
-        s = {"szenen": [{"text": f"Satz {i}"} for i in range(20)]}
-        with mock.patch.object(video, "abschnitt_sprechen", return_value="microsoft"), \
+        s = {"szenen": [{"text": f"Satz {i}"} for i in range(20)], "stimme": "microsoft"}
+        with mock.patch.object(video, "sprechen_ersatz", return_value="piper"), mock.patch.object(video, "stimme_merken"), \
                 mock.patch.object(video, "vertonen", return_value="microsoft") as alles:
             ersteller.neu_sprechen(s, [3])
         alles.assert_called_once()
+        self.assertEqual(s["stimme"], "microsoft")
 
 if __name__ == "__main__":
     unittest.main()

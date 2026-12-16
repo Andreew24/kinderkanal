@@ -251,13 +251,6 @@ def sprechen_ersatz(saetze, start):
     schneiden(saetze, start)
     return stimme_merken("piper")
 
-def abschnitt_sprechen(saetze, start):
-    """Einen Abschnitt mit der Stimme sprechen, die dieses Video schon hat (oder der eingestellten)."""
-    bisher = stimme()
-    if bisher in ("microsoft", "piper") or (not bisher and STIMME != "gemini"):
-        return sprechen_ersatz(saetze, start)
-    return sprechen(saetze, start)
-
 def sprechen(saetze, start, ersatz=None):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
     text = " <long pause> ".join(saetze)
