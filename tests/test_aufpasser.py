@@ -202,6 +202,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class StimmeTest(unittest.TestCase):
+    """Ein Video hat immer durchgehend eine Stimme."""
+    szenen = [{"text": f"Satz {i}."} for i in range(40)]
+
+    def test_standard_ist_microsoft_fuer_alle_abschnitte(self):
+        with mock.patch.object(video, "STIMME", "microsoft"), \
+             mock.patch.object(video, "sprechen") as gemini, \
+             mock.patch.object(video, "sprechen_ersatz") as ms:
+            self.assertEqual(video.vertonen(self.szenen), "microsoft")
+        gemini.assert_not_called()
+        self.assertEqual([c.args[1] for c in ms.call_args_list], [0, 15, 30])
+
+    def test_gemini_faellt_mittendrin_aus_dann_ganzes_video_neu(self):
+        def gemini(saetze, start, ersatz=None):
+            if start == 15:
+                ersatz(saetze, start)
+        with mock.patch.object(video, "STIMME", "gemini"), \
+             mock.patch.object(video, "sprechen", side_effect=gemini), \
+             mock.patch.object(video, "sprechen_ersatz") as ms:
+            self.assertEqual(video.vertonen(self.szenen), "microsoft")
+        self.assertEqual([c.args[1] for c in ms.call_args_list], [0, 15, 30])
+
+    def test_gemini_ganz_durch(self):
+        with mock.patch.object(video, "STIMME", "gemini"), \
+             mock.patch.object(video, "sprechen") as gemini, \
+             mock.patch.object(video, "sprechen_ersatz") as ms:
+            self.assertEqual(video.vertonen(self.szenen), "gemini")
+        self.assertEqual(gemini.call_count, 3)
+        ms.assert_not_called()
+
+
 class BenniRedeTest(unittest.TestCase):
     def test_nur_woertliche_rede_oeffnet_den_mund(self):
         f = video.benni_rede

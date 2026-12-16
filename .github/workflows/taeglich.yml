@@ -29,6 +29,10 @@ permissions:
   contents: write
   actions: write   # um bei Ablehnung einen neuen Versuch zu starten
 concurrency: lernvideo
+env:
+  # Stimme fuer das ganze Video: microsoft (Standard, ohne Tageslimit) oder gemini.
+  # Umstellen unter Settings > Secrets and variables > Actions > Variables: STIMME
+  STIMME: ${{ vars.STIMME }}
 jobs:
   neu_bewerten:
     name: "Video nach milderer Regel neu bewerten"
