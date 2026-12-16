@@ -162,8 +162,8 @@ def ist_grob(problem, urteil=None):
     text = str(problem)
     if re.search(r"\bmund", text, re.I):
         return False
-    if isinstance(urteil, bool):
-        return urteil
+    # Wie vom Nutzer entschieden: nur falsches Tier, falsche Anzahl, Gruseliges oder ein kaputtes/leeres Bild stoppen.
+    # Fehlende Nebensachen oder nicht sichtbare Bewegungen sind Hinweise, auch wenn Gemini sie "grob" nennt.
     return bool(GROB.search(text))
 
 
