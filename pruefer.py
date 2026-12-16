@@ -104,7 +104,8 @@ def film_pruefen(film, liste):
             naechster = min([beginn[j] for j in sichtbar if j > k] or [ende])
             dauer = schluss[k] - beginn[k]
             zeiten = [beginn[k] + 0.25 * dauer, beginn[k] + 0.6 * dauer,
-                      max(beginn[k] + 0.8 * dauer, min(schluss[k] - 0.25, naechster - 0.8))]  # Satzende, sicher vor Blende und naechster Szene
+                      min(max(beginn[k] + 0.7 * dauer, schluss[k] - 0.6), naechster - 1.0)]  # Satzende, sicher vor Blende und naechster Szene
+            zeiten = [max(beginn[k], min(z, naechster - 1.0)) for z in zeiten]  # Spracherkennung ist ungenau: nie in die Folgeszene
             for n, t in enumerate(zeiten):
                 t = min(t, ende - 0.05)
                 bilder.append(beschriften(standbild(datei, t),
