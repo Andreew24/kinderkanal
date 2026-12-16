@@ -347,16 +347,24 @@ def benni_rede(szene):
     laut Text spricht, wird es aus dem Text genommen. Ohne woertliche Rede bleibt der Mund zu."""
     text = str(szene.get("text") or "")
     rede = str(szene.get("benni_sagt") or "")
-    zitate = re.findall(r"[\u201e\u201c\u00bb\"]([^\u201c\u201d\u00ab\"]+)[\u201c\u201d\u00ab\"]", text)
+    zitate = [z for a, b in (("\u201e", "\u201c\u201d"), ("\u201c", "\u201d"), ("\"", "\""), ("\u00bb", "\u00ab"),
+                             ("\u00ab", "\u00bb"), ("\u201a", "\u2018\u2019"), ("\u2039", "\u203a"), ("'", "'"))
+              for z in re.findall(f"[{a}]([^{b}{a}]{{3,}})[{b}]", text)]
     if not zitate:
         # ganzer Satz ist Bennis Rede (ohne Anfuehrungszeichen)?
-        return rede if norm(rede) and difflib.SequenceMatcher(None, norm(rede), norm(text)).ratio() > 0.8 else ""
+        # ganzer Satz oder Teil nach einem Doppelpunkt ist woertlich Bennis Rede ("Benni ruft: Wo ist ...?")
+        return rede if norm(rede) and norm(rede) in norm(text) else ""
     if norm(rede):
         return rede
     rest = text
     for z in zitate:
         rest = rest.replace(z, " ")
     rest = rest.lower()
+    # Wer spricht? "ruft er", "fragt Benni" -> Benni; "ruft der Hase" -> jemand anderes
+    sprecher = re.search(r"\b(ruft|rief|fragt|sagt|jubelt|fl\u00fcstert|lacht|staunt|meint|antwortet|murmelt|"
+                         r"schreit|singt|kichert|seufzt|z\u00e4hlt|erkl\u00e4rt|wundert sich)\s+(\w+)", rest)
+    if sprecher:
+        return " ".join(zitate) if sprecher.group(2) in ("er", "benni") else ""
     if "benni" in rest or re.search(r"\ber\b", rest) and not ANDERE.search(rest):
         return " ".join(zitate)
     return ""

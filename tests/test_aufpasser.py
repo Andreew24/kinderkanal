@@ -209,3 +209,14 @@ class BenniRedeTest(unittest.TestCase):
         self.assertEqual(f({"text": "Benni fragt sich, ob der Baum hoch genug ist.", "benni_sagt": "Ist er hoch?"}), "")
         self.assertEqual(f({"text": "„Hallo!“, ruft der Hase.", "benni_sagt": ""}), "")
         self.assertEqual(f({"text": "Hallo Kinder!", "benni_sagt": "Hallo Kinder!"}), "Hallo Kinder!")
+
+    def test_einfache_anfuehrungszeichen(self):
+        self.assertEqual(video.benni_rede({"text": "'Hallo Ente!', ruft Benni und winkt.", "benni_sagt": "Hallo Ente!"}),
+                         "Hallo Ente!")
+        self.assertEqual(video.benni_rede({"text": "'Kommst du mit?', fragt er die Ente.", "benni_sagt": ""}),
+                         "Kommst du mit?")
+        self.assertEqual(video.benni_rede({"text": "Benni ruft: «Wie toll!»", "benni_sagt": ""}), "Wie toll!")
+
+    def test_rede_nach_doppelpunkt(self):
+        self.assertEqual(video.benni_rede({"text": "Benni schwimmt im Kreis: Wo ist der Stein?",
+                                           "benni_sagt": "Wo ist der Stein?"}), "Wo ist der Stein?")
