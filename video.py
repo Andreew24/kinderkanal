@@ -282,8 +282,15 @@ def sprechen(saetze, start, ersatz=None):
             pause = min(max(warten or 0, pause * 2), 300)
     return (ersatz or sprechen_ersatz)(saetze, start)
 
+ZAHLEN_ALS_WORT = {str(n): w for n, w in enumerate(
+    ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn",
+     "elf", "zwölf"])}
+
 def norm(t):
-    return "".join(z for z in t.lower() if z.isalnum())
+    """Nur Buchstaben und Ziffern, klein. Die Spracherkennung schreibt "1, 2, 3", die Geschichte
+    "Eins, zwei, drei": einzelne Zahlen werden darum als Wort verglichen."""
+    t = re.sub(r"\b\d{1,2}\b", lambda m: ZAHLEN_ALS_WORT.get(m.group(), m.group()), t.lower())
+    return "".join(z for z in t if z.isalnum())
 
 @functools.lru_cache
 def spracherkennung():
