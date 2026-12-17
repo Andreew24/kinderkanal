@@ -251,6 +251,12 @@ class ErstellerStimmeTest(unittest.TestCase):
         self.assertEqual(s["stimme"], "microsoft")
 
 
+class ZahlenTest(unittest.TestCase):
+    def test_ziffern_der_spracherkennung_passen_zu_zahlwoertern(self):
+        self.assertEqual(video.norm("1, 2, 3, 4, 5 Blumen!"), video.norm("Eins, zwei, drei, vier, fünf Blumen!"))
+        self.assertEqual(video.norm("2026"), "2026")
+
+
 class BenniRedeTest(unittest.TestCase):
     def test_nur_woertliche_rede_oeffnet_den_mund(self):
         f = video.benni_rede
