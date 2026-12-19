@@ -43,7 +43,7 @@ jobs:
           if [ -z "$a" ]; then echo "::notice::Heute gibt es kein freigegebenes Video."; exit 0; fi
           id=$(jq -r .id <<<"$a"); lauf=$(jq -r .workflow_run.id <<<"$a"); zeit=$(jq -r .created_at <<<"$a")
           if [ $(( $(date +%s) - $(date -d "$zeit" +%s) )) -gt 86400 ]; then echo "::notice::Kein neues freigegebenes Video (letztes von $zeit)."; exit 0; fi
-          if grep -qx "$id" gepostet.txt 2>/dev/null; then echo "::notice::Dieses Video wurde schon gepostet."; exit 0; fi
+          if grep -qx -e "$id" -e "lauf-$lauf" gepostet.txt 2>/dev/null; then echo "::notice::Dieses Video wurde schon gepostet."; exit 0; fi
           echo "id=$id" >> "$GITHUB_OUTPUT"; echo "lauf=$lauf" >> "$GITHUB_OUTPUT"
       - if: steps.suche.outputs.id && !steps.suche.outputs.runde
         uses: actions/download-artifact@v4
