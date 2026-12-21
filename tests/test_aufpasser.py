@@ -251,6 +251,15 @@ class ErstellerStimmeTest(unittest.TestCase):
         self.assertEqual(s["stimme"], "microsoft")
 
 
+class ZeitenTest(unittest.TestCase):
+    def test_ueberhoerter_ausruf_liegt_zwischen_den_nachbarn(self):
+        import types
+        w = lambda x, a, b: types.SimpleNamespace(word=x, start=a, end=b)
+        z = video.zeiten(["Benni schwimmt.", "Platsch!", "Der Ast fällt."],
+                         [w("Benni", 0, 0.5), w("schwimmt", 0.5, 1), w("Der", 2, 2.2), w("Ast", 2.2, 2.5), w("fällt", 2.5, 3)])
+        self.assertEqual(z, [(0, 1), (1.0, 2.0), (2, 3)])
+
+
 class ZahlenTest(unittest.TestCase):
     def test_ziffern_der_spracherkennung_passen_zu_zahlwoertern(self):
         self.assertEqual(video.norm("1, 2, 3, 4, 5 Blumen!"), video.norm("Eins, zwei, drei, vier, fünf Blumen!"))

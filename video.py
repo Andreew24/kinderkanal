@@ -281,8 +281,27 @@ def zeiten(saetze, woerter):
         if n >= 3:
             for k in range(n):
                 gefunden[satz_von[a + k]].append(wort_von[b + k])
-    assert all(gefunden), "Nicht jeder Satz wurde in der Aufnahme gefunden"
-    return [(min(w.start for w in g), max(w.end for w in g)) for g in gefunden]
+    assert any(gefunden), "Kein Satz wurde in der Aufnahme gefunden"
+    zeit = [(min(w.start for w in g), max(w.end for w in g)) if g else None for g in gefunden]
+    # Kurze Ausrufe ("Platsch!") ueberhoert die Spracherkennung manchmal: dann liegt der Satz
+    # einfach in der Luecke zwischen seinen Nachbarn.
+    i = 0
+    while i < len(zeit):
+        if zeit[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(zeit) and zeit[j] is None:
+            j += 1
+        links = zeit[i - 1][1] if i else 0.0
+        rechts = zeit[j][0] if j < len(zeit) else links + 1.5 * (j - i)
+        schritt = max(rechts - links, 0.3 * (j - i)) / (j - i)
+        for k in range(i, j):
+            zeit[k] = (links + (k - i) * schritt, links + (k - i + 1) * schritt)
+        print(f"::warning::Spracherkennung hat Satz {i + 1}-{j} nicht gehört, Zeit aus den Nachbarn geschätzt",
+              flush=True)
+        i = j
+    return zeit
 
 def schneiden(saetze, start):
     hoeren = spracherkennung()
@@ -298,7 +317,7 @@ def schneiden(saetze, start):
         gehoert = "".join(w.word for w in GEHOERT[start + i]).strip()
         treffer = difflib.SequenceMatcher(None, norm(satz), norm(gehoert), autojunk=False).ratio()
         print(f"PRUEFUNG {start + i + 1}: {treffer:.0%} | Bild: {satz} | Ton: {gehoert}", flush=True)
-        fehler += treffer < 0.7
+        fehler += treffer < 0.7 and len(norm(satz)) >= 10  # kurze Ausrufe erkennt Whisper oft nicht
     assert not fehler, f"{fehler} Szenen passen nicht zum Ton"
 
 def ffmpeg(*a):
