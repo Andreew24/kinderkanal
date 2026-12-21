@@ -14,7 +14,7 @@ Alles ist gezeichnet und kostenlos. Niemand muss etwas von Hand machen.
 1. **Geschichte:** Gemini schreibt eine Geschichte (42 bis 45 Szenen) zum Thema des Wochentags. Themen aus `verlauf.txt` werden nicht wiederholt.
 2. **Prüfung:** Gemini prüft die Geschichte noch einmal auf falsche Fakten und Fehler.
 3. **Bildkontrolle:** Gemini sieht sich Standbilder jeder Szene an und bessert aus, was nicht zum Satz passt (bis zu 3 Runden).
-4. **Sprache:** Gemini liest die Geschichte vor (Stimme „Leda“). Eine Spracherkennung prüft danach, ob jeder Satz zum Bild passt.
+4. **Sprache:** Eine kostenlose Microsoft-Stimme („Katja“, ohne Tageslimit) liest die ganze Geschichte vor. Ein Video hat immer durchgehend eine Stimme. Wer lieber die Gemini-Stimme „Leda“ möchte, legt unter Settings → Secrets and variables → Actions → Variables die Variable `STIMME` mit dem Wert `gemini` an; fällt Gemini mittendrin aus, wird das ganze Video mit Katja neu vertont. Eine Spracherkennung prüft danach, ob jeder Satz zum Bild passt.
 5. **Zeichnen:** `animation.py`, `zeichnungen.py` und `biber.py` zeichnen jede Szene. Benni bewegt den Mund nur, wenn er selbst spricht.
 6. **Veröffentlichen:** Die Videos kommen als Release ins GitHub-Projekt. Buffer holt sie dort ab und stellt sie auf YouTube und TikTok.
 
@@ -46,6 +46,12 @@ Im GitHub-Projekt unter *Settings > Secrets and variables > Actions* anlegen:
 |---|---|---|
 | `GEMINI_API_KEY` | [aistudio.google.com](https://aistudio.google.com), kostenlos | Geschichte, Prüfung, Sprache |
 | `BUFFER_API_KEY` | [publish.buffer.com/settings/api](https://publish.buffer.com/settings/api) | Upload zu YouTube und TikTok |
+| `MISTRAL_API_KEY` | [console.mistral.ai](https://console.mistral.ai), Plan „Experiment“, kostenlos (Handynummer nötig) | Ersatz, wenn Gemini leer ist (1. Wahl) |
+| `GROQ_API_KEY` | [console.groq.com](https://console.groq.com), kostenlos | Ersatz (2. Wahl) |
+| `OPENROUTER_API_KEY` | [openrouter.ai](https://openrouter.ai), kostenlos (50 Anfragen am Tag) | Ersatz (3. Wahl) |
+| `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` | [dash.cloudflare.com](https://dash.cloudflare.com) > Workers AI, kostenlos | Ersatz (4. Wahl) |
+
+Die vier Ersatz-Anbieter sind freiwillig. Jeder hinterlegte Schlüssel macht den Kanal zuverlässiger.
 
 Fehlt `BUFFER_API_KEY`, wird nur das Video erstellt und nichts veröffentlicht.
 
@@ -63,6 +69,11 @@ Fehlt `BUFFER_API_KEY`, wird nur das Video erstellt und nichts veröffentlicht.
 - Meldet Gemini „zu viele Anfragen“ oder „nicht erreichbar“, ist meist das Kontingent aufgebraucht. Dann am nächsten Tag nach 9 Uhr neu starten.
 - Die genauen Grenzen ändert Google ab und zu. Aktueller Stand: [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) und in AI Studio unter *Usage*.
 - Ein anderes Modell für die Geschichte geht über die Umgebungsvariable `GEMINI_MODEL`.
+
+## Automatischer Wechsel zu anderen kostenlosen Anbietern
+
+- **Text und Bildprüfung:** Erst alle Gemini-Modelle, dann Mistral, Groq, OpenRouter, Cloudflare (nur die mit Schlüssel). Im Log steht „KI-Antwort kam von …“, wenn ein Ersatz geholfen hat. Reihenfolge änderbar mit `KI_REIHENFOLGE`.
+- **Sprache:** Erst Gemini, dann die Microsoft-Stimme Katja (edge-tts, ohne Konto), zuletzt Piper (läuft direkt bei GitHub, ohne Konto und ohne Limit). Ein Video behält immer dieselbe Stimme; wechselt sie mittendrin, wird das ganze Video neu gesprochen.
 
 ## Buffer einrichten (einmalig)
 
@@ -91,7 +102,7 @@ Der Ablauf hilft sich weitgehend selbst:
 
 - **Gemini überlastet oder Minutenlimit:** Er wartet so lange, wie Gemini es verlangt, und versucht es erneut.
 - **Tageskontingent leer oder Gemini hakt dreimal:** Er weicht auf `gemini-flash-lite-latest` aus (größeres Gratis-Kontingent).
-- **Prüfer lehnt ab:** Der Ersteller bessert zweimal nach. Danach startet nach 20 Minuten ein neuer Versuch mit neuer Geschichte, höchstens 3 am Tag.
+- **Prüfer lehnt ab:** Der Ersteller bessert zweimal nach. Danach startet sofort ein neuer Versuch mit neuer Geschichte, und so weiter, bis der Prüfer freigibt. Erst wenn das Gratis-Kontingent von Gemini für den Tag leer ist, ist Schluss; am nächsten Tag geht es von selbst weiter. Nach einem technischen Fehler wartet er vorher 20 Minuten.
 - **Morgens kein Video fertig:** Der Aufpasser (`.github/workflows/aufpasser.yml`) startet um 12:00 Uhr einmal einen Nachholversuch. Gepostet wird trotzdem um 16:00 Uhr.
 - **Heute nichts gepostet:** Um 21:30 Uhr öffnet der Aufpasser ein GitHub-Issue „Aufpasser: Heute wurde nichts gepostet“. Das kommt als Mail und in der GitHub-App. Sobald wieder gepostet wurde, schließt er es von selbst.
 
