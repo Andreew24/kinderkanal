@@ -12,6 +12,30 @@ def post(url, daten, kopf):
         return json.load(a)
 
 ERSATZMODELL = os.environ.get("GEMINI_ERSATZMODELL") or "gemini-flash-lite-latest"
+# Weitere kostenlose Modelle, falls die ersten ueberlastet oder leer sind (eigenes Kontingent je Modell).
+# Ohne Vorgabe fragt das Programm Google, welche Flash-Modelle es gerade gibt.
+WEITERE_MODELLE = [m for m in (os.environ.get("GEMINI_WEITERE_MODELLE") or "").split(",") if m]
+
+@functools.lru_cache(maxsize=1)
+def flash_modelle():
+    """Alle Text-Flash-Modelle, die Google gerade anbietet, kleine (lite) zuerst."""
+    if WEITERE_MODELLE:
+        return tuple(WEITERE_MODELLE)
+    try:
+        r = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                                   headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+        with urllib.request.urlopen(r, timeout=60) as a:
+            liste = json.load(a).get("models") or []
+    except Exception as e:
+        print("Gemini-Modellliste:", e, flush=True)
+        return ()
+    namen = [m["name"].split("/")[-1] for m in liste
+             if "generateContent" in (m.get("supportedGenerationMethods") or [])
+             and "flash" in m["name"]
+             and not any(w in m["name"] for w in ("tts", "image", "live", "audio", "embed", "thinking"))]
+    namen.sort(key=lambda n: ("lite" not in n, "preview" in n or "exp" in n, n))
+    print("Gemini-Modelle zum Ausweichen:", ", ".join(namen), flush=True)
+    return tuple(namen)
 
 def gemini_fehler(e):
     """(HTTP-Code, Tageskontingent leer?, empfohlene Wartezeit in s) aus einem Fehler von Gemini."""
@@ -26,33 +50,45 @@ def gemini_fehler(e):
         return e.code, False, None
 
 def gemini(auftrag, bilder=()):
-    """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten, bei leerem Tageskontingent,
-    unbekanntem Modell oder wiederholten Fehlern auf das kleinere Modell mit dem groesseren Gratis-Kontingent ausweichen."""
-    modell = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
-    pause = 20
-    for versuch in range(6):
-        try:
-            a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
-                     {"contents": [{"parts": [{"text": auftrag}] + [
-                         {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}}
-                         for b in bilder]}],
-                      "generationConfig": {"responseMimeType": "application/json"}},
-                     {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-            return json.loads(a["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception as e:
-            code, tageslimit, warten = gemini_fehler(e)
-            print(f"Gemini ({modell}, Versuch {versuch + 1}):", e, flush=True)
-            if code in (401, 403):
-                sys.exit("Gemini: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
-            if (tageslimit or code == 404 or versuch >= 2) and modell != ERSATZMODELL:
-                print(f"::warning::Gemini: weiche auf {ERSATZMODELL} aus", flush=True)
-                modell = ERSATZMODELL
-                time.sleep(5)
-                continue
-            if tageslimit:
-                sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
-            time.sleep(min(max(warten or 0, pause), 300))
-            pause *= 2
+    """Gemini fragen und sich selbst helfen: bei Ueberlastung laenger warten; bei leerem Tageskontingent,
+    unbekanntem Modell oder wiederholten Fehlern das naechste kostenlose Modell nehmen."""
+    erstes = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
+    modelle = list(dict.fromkeys([erstes, ERSATZMODELL]))
+    leer, anderes = 0, 0
+    k = 0
+    while k < len(modelle):
+        modell = modelle[k]
+        k += 1
+        if k == min(2, len(modelle)):  # erst wenn die ersten nicht gehen, nach weiteren Modellen fragen
+            modelle += [m for m in flash_modelle() if m not in modelle]
+        pause = 20
+        for versuch in range(3):
+            try:
+                a = post(f"https://generativelanguage.googleapis.com/v1beta/models/{modell}:generateContent",
+                         {"contents": [{"parts": [{"text": auftrag}] + [
+                             {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}}
+                             for b in bilder]}],
+                          "generationConfig": {"responseMimeType": "application/json"}},
+                         {"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+                return json.loads(a["candidates"][0]["content"]["parts"][0]["text"])
+            except Exception as e:
+                code, tageslimit, warten = gemini_fehler(e)
+                print(f"Gemini ({modell}, Versuch {versuch + 1}):", e, flush=True)
+                if code in (401, 403):
+                    sys.exit("Gemini: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
+                if tageslimit or code == 404:
+                    leer += bool(tageslimit)
+                    break
+                anderes += versuch == 2
+                if versuch < 2:
+                    time.sleep(min(max(warten or 0, pause), 300))
+                    pause *= 2
+        if k < len(modelle) or k == 1:
+            print(f"::warning::Gemini: {modell} geht gerade nicht, nehme das nächste Modell", flush=True)
+            time.sleep(5)
+    if leer and not anderes:  # alle Modelle leer: heute hilft kein weiterer Versuch
+        print("::error::" + "Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)", flush=True)  # steht so im Log, auch wenn jemand den Abbruch abfaengt
+        sys.exit("Gemini: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
     sys.exit("Gemini nicht erreichbar")
 
 def formvorgabe():
@@ -84,7 +120,19 @@ def formvorgabe():
             '"short_ab" ist der Index (ab 0) der Szene, ab der etwa 10 Szenen auch allein verständlich und spannend sind.')
     return form
 
+def laenge_ok(g):
+    return isinstance(g, dict) and isinstance(g.get("szenen"), list) and 30 <= len(g["szenen"]) <= 60
+
 def skript(tag):
+    """Geschichte schreiben und pruefen lassen; hat sie die falsche Laenge (kleine Modelle), neu versuchen."""
+    for runde in range(3):
+        p = skript_einmal(tag)
+        if p:
+            return p
+        print(f"::warning::Geschichte hatte die falsche Länge, neuer Versuch ({runde + 2}/3)", flush=True)
+    sys.exit("Geschichte hat falsche Länge")
+
+def skript_einmal(tag):
     form = formvorgabe()
     alt = open("verlauf.txt", encoding="utf-8").read() if os.path.exists("verlauf.txt") else ""
     s = gemini(f"Schreibe eine deutsche Geschichte zum Lernen für Kinder von 3 bis 6 Jahren zur Kategorie {THEMEN[tag]}. "
@@ -93,10 +141,13 @@ def skript(tag):
                "Klarer Anfang, ein kleines Problem, Mitmach-Fragen an die Kinder, gutes Ende. "
                f"Erzähle wie in einem Bilderbuch, nicht wie eine Bildbeschreibung: Fange NICHT jeden Satz mit 'Benni' an, wiederhole nie 'Benni steht am Ufer' oder 'steht da', nenne den Ort nur, wenn er wechselt. Wechsle die Satzanfänge, nutze 'er', Ausrufe, Fragen und wörtliche Rede. Sage nur, was Neues passiert. "
                f"Nur gesicherte Fakten, nichts Gruseliges. Nicht diese Themen wiederholen:\n{alt}\n{form}")
+    if not laenge_ok(s):
+        return None
     p = gemini("Prüfe diese Kindergeschichte streng auf falsche Fakten, unpassende Inhalte, Logikfehler und unpassende "
                f"Emojis, Orte und Bewegungen. Gehe jede Szene einzeln durch: Jedes genannte Tier, Ding und jede Handlung muss im Bild vorkommen, sonst ändere den Text passend zum Bild. Korrigiere alle Fehler, behalte die Länge. Schreibe eintönige Sätze wie 'Benni steht da' in lebendige Erzählsätze um. {form}\n{json.dumps(s, ensure_ascii=False)}")
-    assert 30 <= len(p["szenen"]) <= 60, "Geschichte hat falsche Länge"
-    return p
+    if laenge_ok(p):
+        return p
+    return s if laenge_ok(s) else None  # Pruefung hat die Geschichte kaputt gemacht: dann die ungepruefte nehmen
 
 GEHOERT = {}  # je Szene die erkannten Woerter mit Zeiten
 
@@ -147,7 +198,21 @@ def bildpruefung(s):
         if not offen:
             return
 
-def sprechen(saetze, start):
+ERSATZSTIMME = os.environ.get("ERSATZSTIMME") or "de-DE-KatjaNeural"
+
+# Welche Stimme das Video spricht: "microsoft" (edge-tts, kostenlos ohne Tageslimit) oder "gemini".
+# Ein Video hat immer durchgehend eine Stimme.
+STIMME = (os.environ.get("STIMME") or "microsoft").strip().lower()
+
+def sprechen_ersatz(saetze, start):
+    """Kostenlose Microsoft-Stimme (edge-tts): Standard, und Ersatz, wenn Gemini nicht spricht."""
+    import asyncio, edge_tts
+    print(f"Stimme: {ERSATZSTIMME}", flush=True)
+    asyncio.run(edge_tts.Communicate("\n\n".join(saetze), ERSATZSTIMME, rate="-10%").save("alles.mp3"))
+    ffmpeg("-i", "alles.mp3", "-ar", "24000", "-ac", "1", "alles.wav")
+    return schneiden(saetze, start)
+
+def sprechen(saetze, start, ersatz=None):
     """Ein Aufruf je Abschnitt (Gratis-Limit), danach per Spracherkennung in Szenen teilen."""
     text = " <long pause> ".join(saetze)
     stil = ("Warm, fröhlich und natürlich, wie eine Erzieherin, die kleinen Kindern eine Geschichte vorliest. "
@@ -172,13 +237,20 @@ def sprechen(saetze, start):
             print(f"Sprache (Versuch {versuch + 1}):", e, flush=True)
             if code in (401, 403):
                 sys.exit("Sprachausgabe: Schlüssel ungültig oder ohne Rechte (Secret GEMINI_API_KEY prüfen)")
-            if tageslimit:  # Warten hilft heute nicht mehr
-                sys.exit("Sprachausgabe: Tageskontingent aufgebraucht (wird gegen 9 Uhr zurückgesetzt)")
+            if tageslimit:  # Warten hilft heute nicht mehr: Ersatzstimme
+                return (ersatz or sprechen_ersatz)(saetze, start)
             pause = min(max(warten or 0, pause * 2), 300)
-    sys.exit("Sprachausgabe fehlgeschlagen")
+    return (ersatz or sprechen_ersatz)(saetze, start)
+
+ZAHLEN_ALS_WORT = {str(n): w for n, w in enumerate(
+    ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn",
+     "elf", "zwölf"])}
 
 def norm(t):
-    return "".join(z for z in t.lower() if z.isalnum())
+    """Nur Buchstaben und Ziffern, klein. Die Spracherkennung schreibt "1, 2, 3", die Geschichte
+    "Eins, zwei, drei": einzelne Zahlen werden darum als Wort verglichen."""
+    t = re.sub(r"\b\d{1,2}\b", lambda m: ZAHLEN_ALS_WORT.get(m.group(), m.group()), t.lower())
+    return "".join(z for z in t if z.isalnum())
 
 @functools.lru_cache
 def spracherkennung():
@@ -209,8 +281,27 @@ def zeiten(saetze, woerter):
         if n >= 3:
             for k in range(n):
                 gefunden[satz_von[a + k]].append(wort_von[b + k])
-    assert all(gefunden), "Nicht jeder Satz wurde in der Aufnahme gefunden"
-    return [(min(w.start for w in g), max(w.end for w in g)) for g in gefunden]
+    assert any(gefunden), "Kein Satz wurde in der Aufnahme gefunden"
+    zeit = [(min(w.start for w in g), max(w.end for w in g)) if g else None for g in gefunden]
+    # Kurze Ausrufe ("Platsch!") ueberhoert die Spracherkennung manchmal: dann liegt der Satz
+    # einfach in der Luecke zwischen seinen Nachbarn.
+    i = 0
+    while i < len(zeit):
+        if zeit[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(zeit) and zeit[j] is None:
+            j += 1
+        links = zeit[i - 1][1] if i else 0.0
+        rechts = zeit[j][0] if j < len(zeit) else links + 1.5 * (j - i)
+        schritt = max(rechts - links, 0.3 * (j - i)) / (j - i)
+        for k in range(i, j):
+            zeit[k] = (links + (k - i) * schritt, links + (k - i + 1) * schritt)
+        print(f"::warning::Spracherkennung hat Satz {i + 1}-{j} nicht gehört, Zeit aus den Nachbarn geschätzt",
+              flush=True)
+        i = j
+    return zeit
 
 def schneiden(saetze, start):
     hoeren = spracherkennung()
@@ -226,7 +317,7 @@ def schneiden(saetze, start):
         gehoert = "".join(w.word for w in GEHOERT[start + i]).strip()
         treffer = difflib.SequenceMatcher(None, norm(satz), norm(gehoert), autojunk=False).ratio()
         print(f"PRUEFUNG {start + i + 1}: {treffer:.0%} | Bild: {satz} | Ton: {gehoert}", flush=True)
-        fehler += treffer < 0.7
+        fehler += treffer < 0.7 and len(norm(satz)) >= 10  # kurze Ausrufe erkennt Whisper oft nicht
     assert not fehler, f"{fehler} Szenen passen nicht zum Ton"
 
 def ffmpeg(*a):
@@ -236,9 +327,39 @@ def zusammenfuegen(teile, ziel):
     open("liste.txt", "w").write("\n".join(f"file '{t}'" for t in teile))
     ffmpeg("-f", "concat", "-safe", "0", "-i", "liste.txt", "-c", "copy", ziel)
 
+ANDERE = re.compile(r"\b(hase|vogel|fisch|frosch|eule|fuchs|igel|maus|ente|reh|b\u00e4r|katze|hund|kuh|schwein|"
+                    r"schaf|pferd|eichh\u00f6rnchen|schnecke|biene|marienk\u00e4fer|schmetterling|mama|papa|stern|mond|sonne)\b")
+
+def benni_rede(szene):
+    """Bennis eigene Worte. Nur woertliche Rede in Anfuehrungszeichen zaehlt; fehlt benni_sagt, obwohl Benni
+    laut Text spricht, wird es aus dem Text genommen. Ohne woertliche Rede bleibt der Mund zu."""
+    text = str(szene.get("text") or "")
+    rede = str(szene.get("benni_sagt") or "")
+    zitate = [z for a, b in (("\u201e", "\u201c\u201d"), ("\u201c", "\u201d"), ("\"", "\""), ("\u00bb", "\u00ab"),
+                             ("\u00ab", "\u00bb"), ("\u201a", "\u2018\u2019"), ("\u2039", "\u203a"), ("'", "'"))
+              for z in re.findall(f"[{a}]([^{b}{a}]{{3,}})[{b}]", text)]
+    if not zitate:
+        # ganzer Satz ist Bennis Rede (ohne Anfuehrungszeichen)?
+        # ganzer Satz oder Teil nach einem Doppelpunkt ist woertlich Bennis Rede ("Benni ruft: Wo ist ...?")
+        return rede if norm(rede) and norm(rede) in norm(text) else ""
+    if norm(rede):
+        return rede
+    rest = text
+    for z in zitate:
+        rest = rest.replace(z, " ")
+    rest = rest.lower()
+    # Wer spricht? "ruft er", "fragt Benni" -> Benni; "ruft der Hase" -> jemand anderes
+    sprecher = re.search(r"\b(ruft|rief|fragt|sagt|jubelt|fl\u00fcstert|lacht|staunt|meint|antwortet|murmelt|"
+                         r"schreit|singt|kichert|seufzt|z\u00e4hlt|erkl\u00e4rt|wundert sich)\s+(\w+)", rest)
+    if sprecher:
+        return " ".join(zitate) if sprecher.group(2) in ("er", "benni") else ""
+    if "benni" in rest or re.search(r"\ber\b", rest) and not ANDERE.search(rest):
+        return " ".join(zitate)
+    return ""
+
 def redefenster(szene, i):
     """Wann spricht Benni selbst? (Beginn, Ende) in Sekunden oder None."""
-    rede = str(szene.get("benni_sagt") or "")
+    rede = benni_rede(szene)
     if not norm(rede) or not GEHOERT.get(i):
         return None
     ist = "".join(norm(w.word) for w in GEHOERT[i])
@@ -274,11 +395,30 @@ def rendern(szenen, wahl, quer, name):
     zusammenfuegen([f"{name}{i}.mp4" for i in wahl], "video.mp4" if quer else "short.mp4")
     return sum(dauern)
 
+def vertonen(szenen):
+    """Vertont alle Szenen in Abschnitten zu 15 mit derselben Stimme.
+    Faellt Gemini mittendrin aus, wird das ganze Video mit der Microsoft-Stimme neu vertont."""
+    abschnitte = [([sz["text"] for sz in szenen[a:a + 15]], a) for a in range(0, len(szenen), 15)]
+    if STIMME == "gemini":
+        def abbrechen(*_):
+            raise StimmeGewechselt
+        try:
+            for saetze, start in abschnitte:
+                sprechen(saetze, start, ersatz=abbrechen)
+            return "gemini"
+        except StimmeGewechselt:
+            print("::warning::Gemini-Stimme fiel aus, ganzes Video bekommt die Microsoft-Stimme", flush=True)
+    for saetze, start in abschnitte:
+        sprechen_ersatz(saetze, start)
+    return "microsoft"
+
+class StimmeGewechselt(Exception):
+    pass
+
 def video(s):
     bildpruefung(s)
     szenen = s["szenen"]
-    for start in range(0, len(szenen), 15):
-        sprechen([sz["text"] for sz in szenen[start:start + 15]], start)
+    vertonen(szenen)
     lang = rendern(szenen, list(range(len(szenen))), True, "lang")
     # Short: hochkant, ab der von Gemini gewaehlten Stelle, rund eine Minute
     ab = max(0, min(int(s.get("short_ab", 0)), len(szenen) - 10))
