@@ -63,10 +63,11 @@ def nachholen():
     if gepostet_heute():
         print("Heute wurde schon gepostet. Nichts zu tun.")
         return
-    laeufe = [l for l in laeufe_heute(ERSTELLEN) if automatisch(l)]
-    if any(l["status"] in LAEUFT for l in laeufe):
-        print("Der heutige Lauf ist noch nicht fertig. Nichts zu tun.")
+    alle = laeufe_heute(ERSTELLEN)
+    if any(l["status"] in LAEUFT for l in alle):  # auch von Hand gestartete: sonst zwei Laeufe und doppelter Verbrauch
+        print("Es läuft gerade ein Lauf. Nichts zu tun.")
         return
+    laeufe = [l for l in alle if automatisch(l)]
     if any(l["event"] == "workflow_dispatch" for l in laeufe):
         print("Heute gab es schon einen Nachholversuch. Gratis-Kontingent schonen, nicht noch einmal.")
         return

@@ -95,9 +95,9 @@ def pfote(d, t, art, x, versatz, farbe, gang=0.0, stark=1.0, dy=0.0):
         winkel *= 0.8 * stark
         laenge = bodenlaenge(laenge, winkel, hub * stark)
     elif art == "winken" and versatz == 0:
-        winkel = -8 + stark * (-112 + 16 * math.sin(t * 7))  # Arm hebt sich weich nach vorn oben
-        laenge += stark * 130
-        x, dy = x + stark * 50, dy - stark * 45
+        winkel = -8 + stark * (-160 + 16 * math.sin(t * 7))  # Arm hebt sich weich nach oben, Schnauze bleibt frei
+        laenge += stark * 110
+        x, dy = x - stark * 70, dy - stark * 45
     else:
         winkel = -8 + 2 * math.sin(t * 1.6 + versatz)
     fuss = glied(d, (x, 505 + dy), winkel, laenge, 50, farbe)
@@ -155,10 +155,12 @@ def biber(breite, t, art="stehen", mund=0.0, gang=0.0, stark=1.0):
     oval(d, (kx - 25, ky + 30), 30, 19, (236, 150, 130), rand=None)
 
     # Schnauze: Nase, Mund und Biberzaehne
-    hoch = 10 + 52 * mund
-    d.ellipse((kx + 62, ky + 62, kx + 150, ky + 72 + hoch), fill=(110, 40, 45), outline=RAND, width=6)
-    if mund > 0.35:
-        d.ellipse((kx + 82, ky + 52 + hoch, kx + 132, ky + 68 + hoch), fill=(232, 120, 130))
+    if mund > 0.05:  # offen: grosse dunkle Mundoeffnung mit Zunge, auch klein im Video gut zu sehen
+        hoch = 30 + 80 * mund
+        d.ellipse((kx + 52, ky + 58, kx + 160, ky + 72 + hoch), fill=(110, 40, 45), outline=RAND, width=6)
+        d.ellipse((kx + 76, ky + 44 + hoch, kx + 136, ky + 68 + hoch), fill=(232, 120, 130))
+    else:  # zu: nur eine Lippenlinie, keine dunkle Flaeche
+        d.arc((kx + 62, ky + 40, kx + 150, ky + 74), 20, 160, fill=RAND, width=6)
     for zx in (kx + 80, kx + 106):
         d.rounded_rectangle((zx, ky + 66, zx + 26, ky + 110), 7, fill=(255, 252, 235), outline=RAND, width=5)
     oval(d, (kx + 112, ky + 22), 38, 27, (60, 35, 30))
