@@ -233,22 +233,32 @@ def stimme():
 def sprechen_ersatz(saetze, start):
     """Kostenlose Microsoft-Stimme (edge-tts): Standard, und Ersatz, wenn Gemini nicht spricht.
     Geht auch die nicht, spricht Piper direkt auf dem GitHub-Rechner (ohne Konto, ohne Limit)."""
-    text = "\n\n".join(saetze)
+    # Jeder Satz einzeln: dann muss die Spracherkennung nichts zerschneiden, und aehnliche
+    # Saetze hintereinander ("Benni taucht ...") koennen nicht verrutschen.
+    def fertig_machen(i, roh):
+        ffmpeg("-i", roh, "-af", "adelay=150,apad=pad_dur=0.45", "-ar", "24000", "-ac", "1", f"ton{start + i}.wav")
+        os.remove(roh)
     if stimme() != "piper":
         import asyncio, edge_tts
         print(f"Stimme: {ERSATZSTIMME}", flush=True)
+        async def alle():
+            for i, satz in enumerate(saetze):
+                await edge_tts.Communicate(satz, ERSATZSTIMME, rate="-10%").save(f"satz{start + i}.mp3")
         for versuch in range(3):
             try:
-                asyncio.run(edge_tts.Communicate(text, ERSATZSTIMME, rate="-10%").save("alles.mp3"))
-                ffmpeg("-i", "alles.mp3", "-ar", "24000", "-ac", "1", "alles.wav")
+                asyncio.run(alle())
+                for i in range(len(saetze)):
+                    fertig_machen(i, f"satz{start + i}.mp3")
             except Exception as e:
                 print(f"edge-tts (Versuch {versuch + 1}):", repr(e), flush=True)
                 time.sleep(30)
                 continue
-            schneiden(saetze, start)
+            pruefen(saetze, start)
             return stimme_merken("microsoft")
-    ki.piper(text, "alles.wav")
-    schneiden(saetze, start)
+    for i, satz in enumerate(saetze):
+        ki.piper(satz, f"satz{start + i}.wav")
+        fertig_machen(i, f"satz{start + i}.wav")
+    pruefen(saetze, start)
     return stimme_merken("piper")
 
 def sprechen(saetze, start, ersatz=None):
@@ -350,9 +360,15 @@ def schneiden(saetze, start):
                                           "-of", "csv=p=0", "alles.wav"]))
     grenzen = [0] + [(z[i][1] + z[i + 1][0]) / 2 for i in range(len(z) - 1)] + [ende]
     assert all(x < y for x, y in zip(grenzen, grenzen[1:])), "Saetze ueberschneiden sich"
+    for i in range(len(saetze)):
+        ffmpeg("-i", "alles.wav", "-ss", f"{grenzen[i]:.3f}", "-to", f"{grenzen[i + 1]:.3f}", f"ton{start + i}.wav")
+    pruefen(saetze, start)
+
+def pruefen(saetze, start):
+    """Hoert jede Szene ab: passt der Ton zum Satz?"""
+    hoeren = spracherkennung()
     fehler = 0
     for i, satz in enumerate(saetze):
-        ffmpeg("-i", "alles.wav", "-ss", f"{grenzen[i]:.3f}", "-to", f"{grenzen[i + 1]:.3f}", f"ton{start + i}.wav")
         GEHOERT[start + i] = hoeren(f"ton{start + i}.wav")
         gehoert = "".join(w.word for w in GEHOERT[start + i]).strip()
         treffer = difflib.SequenceMatcher(None, norm(satz), norm(gehoert), autojunk=False).ratio()

@@ -114,11 +114,15 @@ class StimmeTest(Grundlage):
         self.addCleanup(os.chdir, alt)
 
     def test_edge_kaputt_dann_piper(self):
+        def lauf(coro):
+            coro.close()
+            raise RuntimeError("weg")
         with mock.patch.dict(sys.modules, {"edge_tts": mock.MagicMock()}), \
-                mock.patch("asyncio.run", side_effect=RuntimeError("weg")), \
-                mock.patch.object(ki, "piper") as piper, mock.patch.object(video, "schneiden"):
-            self.assertEqual(video.sprechen_ersatz(["Hallo"], 0), "piper")
-        piper.assert_called_once()
+                mock.patch("asyncio.run", side_effect=lauf), mock.patch.object(video, "ffmpeg"), \
+                mock.patch.object(video.os, "remove"), \
+                mock.patch.object(ki, "piper") as piper, mock.patch.object(video, "pruefen"):
+            self.assertEqual(video.sprechen_ersatz(["Hallo", "Tschüss"], 0), "piper")
+        self.assertEqual([c.args for c in piper.call_args_list], [("Hallo", "satz0.wav"), ("Tschüss", "satz1.wav")])
         self.assertEqual(video.stimme(), "piper")
 
     def test_microsoft_faellt_mittendrin_aus_dann_alles_mit_piper(self):
